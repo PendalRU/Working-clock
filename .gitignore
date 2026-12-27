@@ -1,0 +1,24 @@
+# Keep Wi-Fi details, ESPHome API keys and firmware local.
+secrets*.yaml
+secrets*.yml
+.env*
+.esphome*/
+.pio*/
+.cache/
+.venv*/
+venv/
+build/
+dist/
+private/
+__pycache__/
+*.pyc
+*.log
+*.elf
+*.map
+*.bin
+*.hex
+*.uf2
+*.pem
+*.key
+.DS_Store
+networks.yaml

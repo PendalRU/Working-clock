@@ -1,0 +1,310 @@
+# Shared display, timekeeping and settings for both editions.
+esphome:
+  friendly_name: SegmentCrew
+  min_version: 2026.11.3
+  includes:
+    - upstream/Segments.hpp
+    - include/Moon.hpp
+    - include/Crew64.hpp
+  on_boot:
+    priority: -100
+    then:
+      - pcf85063.read_time: {id: wall_rtc}
+
+esp32:
+  variant: esp32s3
+  flash_size: 32MB
+  flash_mode: opi
+  partitions: crew.csv
+  framework:
+    type: esp-idf
+    advanced:
+      flash_chip: mxic_opi
+
+psram:
+  mode: octal
+  speed: 80MHz
+logger:
+  hardware_uart: USB_SERIAL_JTAG
+  level: WARN
+wifi:
+  reboot_timeout: 0s
+  power_save_mode: none
+preferences:
+  flash_write_interval: 1min
+
+i2c:
+  sda: GPIO47
+  scl: GPIO48
+  scan: false
+  frequency: 100kHz
+time:
+  - platform: pcf85063
+    id: wall_rtc
+    timezone: ${clock_timezone}
+    update_interval: never
+  - platform: sntp
+    id: net_time
+    timezone: ${clock_timezone}
+    update_interval: 6h
+    servers: [0.pool.ntp.org, 1.pool.ntp.org, 2.pool.ntp.org]
+    on_time_sync:
+      then:
+        - pcf85063.write_time: {id: wall_rtc}
+
+globals:
+  - id: demo_started
+    type: uint32_t
+    initial_value: '0'
+
+interval:
+  - interval: 50ms
+    then:
+      - component.update: panel
+
+output:
+  - platform: template
+    type: float
+    id: hr
+    write_action:
+      - lambda: crew::rgb[0][0] = state;
+  - platform: template
+    type: float
+    id: hg
+    write_action:
+      - lambda: crew::rgb[0][1] = state;
+  - platform: template
+    type: float
+    id: hb
+    write_action:
+      - lambda: crew::rgb[0][2] = state;
+  - platform: template
+    type: float
+    id: mr
+    write_action:
+      - lambda: crew::rgb[1][0] = state;
+  - platform: template
+    type: float
+    id: mg
+    write_action:
+      - lambda: crew::rgb[1][1] = state;
+  - platform: template
+    type: float
+    id: mb
+    write_action:
+      - lambda: crew::rgb[1][2] = state;
+
+light:
+  - platform: rgb
+    id: hours_tint
+    name: Hours
+    icon: mdi:clock-time-three
+    red: hr
+    green: hg
+    blue: hb
+    gamma_correct: 1.0
+    default_transition_length: 250ms
+    restore_mode: RESTORE_DEFAULT_ON
+    initial_state:
+      color_mode: RGB
+      brightness: 100%
+      red: 72%
+      green: 94%
+      blue: 100%
+  - platform: rgb
+    id: minutes_tint
+    name: Minutes
+    icon: mdi:clock-time-six
+    red: mr
+    green: mg
+    blue: mb
+    gamma_correct: 1.0
+    default_transition_length: 250ms
+    restore_mode: RESTORE_DEFAULT_ON
+    initial_state:
+      color_mode: RGB
+      brightness: 100%
+      red: 100%
+      green: 72%
+      blue: 22%
+
+number:
+  - platform: template
+    id: bright
+    name: Brightness
+    icon: mdi:brightness-7
+    unit_of_measurement: '%'
+    min_value: 0.1
+    max_value: 100
+    step: 0.1
+    mode: ${brightness_mode}
+    optimistic: true
+    restore_value: true
+    initial_value: 22
+  - platform: template
+    id: night_bright
+    name: Night brightness
+    icon: mdi:brightness-3
+    unit_of_measurement: '%'
+    min_value: 0.1
+    max_value: 100
+    step: 0.1
+    mode: ${brightness_mode}
+    optimistic: true
+    restore_value: true
+    initial_value: 4
+
+datetime:
+  - platform: template
+    type: time
+    id: night_start
+    name: Night start
+    icon: mdi:weather-sunset-down
+    optimistic: true
+    restore_value: true
+    initial_value: "22:00:00"
+  - platform: template
+    type: time
+    id: night_end
+    name: Night end
+    icon: mdi:weather-sunset-up
+    optimistic: true
+    restore_value: true
+    initial_value: "08:00:00"
+
+switch:
+  - platform: template
+    name: Display
+    id: screen_on
+    icon: mdi:monitor
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+  - platform: template
+    name: Animation
+    id: animate
+    icon: mdi:account-hard-hat
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+  - platform: template
+    name: Auto night
+    id: auto_night
+    icon: mdi:weather-night
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+  - platform: template
+    name: Seconds
+    id: seconds_bar
+    icon: mdi:timer-outline
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+
+select:
+  - platform: template
+    name: Rotation
+    id: orientation
+    options: ['0°', '90°', '180°', '270°']
+    initial_option: '0°'
+    restore_value: true
+    optimistic: true
+    entity_category: config
+    icon: mdi:screen-rotation
+
+button:
+  - platform: template
+    id: demo_key
+    name: Preview
+    icon: mdi:movie-play
+    on_press:
+      then:
+        - lambda: id(demo_started) = millis();
+
+sensor:
+  - platform: wifi_signal
+    name: WiFi signal
+    update_interval: 60s
+    entity_category: diagnostic
+
+display:
+  - platform: hub75
+    id: panel
+    panel_width: 64
+    panel_height: 64
+    shift_driver: GENERIC
+    scan_wiring: STANDARD_TWO_SCAN
+    r1_pin: GPIO4
+    g1_pin: GPIO5
+    b1_pin: GPIO6
+    r2_pin: GPIO7
+    g2_pin: GPIO15
+    b2_pin: GPIO16
+    a_pin: GPIO18
+    b_pin: GPIO8
+    c_pin:
+      number: GPIO3
+      ignore_strapping_warning: true
+    d_pin: GPIO42
+    e_pin: GPIO9
+    lat_pin: GPIO40
+    oe_pin: GPIO2
+    clk_pin: GPIO41
+    clock_speed: 16MHz
+    clock_phase: false
+    brightness: 32
+    bit_depth: 8
+    gamma_correct: CIE1931
+    min_refresh_rate: 120
+    double_buffer: true
+    update_interval: never
+    auto_clear_enabled: false
+    lambda: |-
+      static crew::Canvas screen;
+      static int previous=-1;
+      if (!id(screen_on).state) {
+        it.fill(Color::BLACK);
+        return;
+      }
+      timeval tv{};
+      gettimeofday(&tv,nullptr);
+      crew::View face;
+      face.showSeconds=id(seconds_bar).state;
+      face.hour=crew::tint(0);
+      face.minute=crew::tint(1);
+      const auto local=[](int64_t sec) {
+        auto z=ESPTime::from_epoch_local(sec);
+        return crew::Clock{z.hour,z.minute,z.second,z.day_of_month,z.month,z.day_of_week-1};
+      };
+      uint32_t now=millis(), elapsed=now-id(demo_started);
+      if(id(demo_started) && elapsed>=crew::demoLength) id(demo_started)=0;
+      bool valid=tv.tv_sec>=1735689600LL && tv.tv_sec<4102444800LL;
+      const auto date=valid?local(tv.tv_sec):crew::Clock{};
+      if(id(demo_started) || !valid)
+        crew::demo(face,id(demo_started)?elapsed:now%crew::demoLength,valid?&date:nullptr);
+      else
+        crew::realTime(face,tv.tv_sec,tv.tv_usec/1000,id(animate).state,local);
+      face.townMs=(id(animate).state || face.demo)?now:0;
+      const int start=crew::secondsOfDay(id(night_start).hour,id(night_start).minute,id(night_start).second);
+      const int stop=crew::secondsOfDay(id(night_end).hour,id(night_end).minute,id(night_end).second);
+      const bool night=valid && id(auto_night).state &&
+        crew::nightAt(crew::secondsOfDay(date.hour,date.minute,date.second),start,stop);
+      const auto level=crew::brightness(night?id(night_bright).state:id(bright).state);
+      if(level.driver!=previous) {
+        id(panel).set_brightness(level.driver);
+        previous=level.driver;
+      }
+      if(valid) {
+        static int64_t moon_minute=-1;
+        static float phase=-1.f;
+        if(moon_minute!=tv.tv_sec/60){
+          moon_minute=tv.tv_sec/60;
+          phase=crew::moonPhase(tv.tv_sec);
+        }
+        face.moon=phase;
+      }
+      screen.draw(face);
+      int r=id(orientation).active_index().value_or(0);
+      for(int y=0;y<64;++y) for(int x=0;x<64;++x) {
+        auto ink=level.apply(screen.pixels[y*64+x]);
+        int u=(r==1)?63-y:(r==2)?63-x:(r==3)?y:x;
+        int w=(r==1)?x:(r==2)?63-y:(r==3)?63-x:y;
+        it.draw_pixel_at(u,w,Color((ink>>16)&255,(ink>>8)&255,ink&255));
+      }
