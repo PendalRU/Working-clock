@@ -1,0 +1,232 @@
+# Optional HA package. Copy only the sections you use. Replace every matching
+# *_example_* entity and check the clock IDs against your own HA registry.
+# See README.md in this directory before enabling any audio output.
+
+script:
+  working_clock_air_check:
+    alias: Working Clock air check
+    icon: mdi:weather-windy
+    mode: restart
+    sequence:
+      - condition: state
+        entity_id: switch.segmentcrew_display
+        state: "on"
+      - condition: state
+        entity_id: switch.segmentcrew_alerts
+        state: "on"
+      - action: esphome.crew64_show_air
+        data:
+          # ppm, degrees Celsius x10 and percent. Invalid or old readings show dashes.
+          ppm: >-
+            {% set s = states['sensor.clock_example_co2'] %}
+            {% set v = states('sensor.clock_example_co2') | float(none) %}
+            {{ v | round | int if v is not none and 1 <= v <= 50000
+               and s.attributes.get('unit_of_measurement') == 'ppm'
+               and not s.attributes.get('restored')
+               and 0 <= as_timestamp(now()) - as_timestamp(s.last_reported, 0) < 600 else -1 }}
+          temp10: >-
+            {% set s = states['sensor.clock_example_temperature'] %}
+            {% set v = states('sensor.clock_example_temperature') | float(none) %}
+            {% set unit = state_attr('sensor.clock_example_temperature', 'unit_of_measurement') %}
+            {% if v is not none and unit == '°F' %}{% set v = (v - 32) * 5 / 9 %}{% endif %}
+            {{ (10 * v) | round | int if v is not none and -59.9 <= v <= 69.9 and unit in ['°C', '°F']
+               and not s.attributes.get('restored')
+               and 0 <= as_timestamp(now()) - as_timestamp(s.last_reported, 0) < 1800 else -1000 }}
+          humidity: >-
+            {% set s = states['sensor.clock_example_humidity'] %}
+            {% set v = states('sensor.clock_example_humidity') | float(none) %}
+            {{ v | round | int if v is not none and 0 <= v <= 100
+               and s.attributes.get('unit_of_measurement') == '%'
+               and not s.attributes.get('restored')
+               and 0 <= as_timestamp(now()) - as_timestamp(s.last_reported, 0) < 1800 else -1 }}
+          threshold: 1200
+
+automation:
+  # Display-only notifications. No door lock, appliance or speaker actions.
+  - id: working_clock_display_events
+    alias: Working Clock display events
+    mode: queued
+    max: 10
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.clock_example_needs_air
+        from: "off"
+        to: "on"
+        id: air_out
+      - trigger: state
+        entity_id: binary_sensor.clock_example_needs_air
+        from: "on"
+        to: "off"
+        id: air_ok
+      - trigger: state
+        entity_id: binary_sensor.clock_example_washer_running
+        from: "off"
+        to: "on"
+        id: washing
+      - trigger: state
+        entity_id: binary_sensor.clock_example_washer_running
+        from: "on"
+        to: "off"
+        id: wash_done
+      - trigger: state
+        entity_id: binary_sensor.clock_example_dryer_running
+        from: "on"
+        to: "off"
+        id: dryer_done
+      - trigger: state
+        entity_id: binary_sensor.clock_example_door_open
+        from: "off"
+        to: "on"
+        for: "00:01:00"
+        id: door_open
+      - trigger: state
+        entity_id: binary_sensor.clock_example_doorbell
+        from: "off"
+        to: "on"
+        id: doorbell
+      - trigger: state
+        entity_id: input_button.clock_example_coming_home
+        to: null
+        id: welcome_home
+    conditions:
+      - condition: state
+        entity_id: switch.segmentcrew_display
+        state: "on"
+      - condition: state
+        entity_id: switch.segmentcrew_alerts
+        state: "on"
+    actions:
+      - condition: template
+        value_template: "{{ trigger is defined and trigger.id is defined }}"
+      - choose:
+          - conditions: "{{ trigger.id == 'doorbell' }}"
+            sequence:
+              - action: esphome.crew64_doorbell
+          - conditions: >-
+              {{ trigger.id == 'welcome_home' and trigger.from_state is not none
+                 and trigger.to_state is not none
+                 and 0 <= as_timestamp(now()) - as_timestamp(trigger.to_state.state, 0) < 10 }}
+            sequence:
+              - action: button.press
+                target:
+                  entity_id: button.segmentcrew_welcome_home
+          - conditions: >-
+              {{ trigger.id in ['air_out', 'air_ok', 'wash_done']
+                 or (trigger.id == 'washing' and is_state('switch.segmentcrew_show_wash_start', 'on'))
+                 or (trigger.id == 'dryer_done' and is_state('switch.segmentcrew_show_dryer_finish', 'on'))
+                 or (trigger.id == 'door_open' and is_state('switch.segmentcrew_show_open_door', 'on')
+                     and is_state('binary_sensor.clock_example_door_open', 'on')) }}
+            sequence:
+              - action: button.press
+                target:
+                  entity_id: >-
+                    {{ {'air_out': 'button.segmentcrew_air_out',
+                        'air_ok': 'button.segmentcrew_air_ok',
+                        'washing': 'button.segmentcrew_washing',
+                        'wash_done': 'button.segmentcrew_wash_done',
+                        'dryer_done': 'button.segmentcrew_dryer_done',
+                        'door_open': 'button.segmentcrew_door_open'}[trigger.id] }}
+
+  # Select one music player. The clock gets a short-lived 1 or 0, never audio.
+  - id: working_clock_music
+    alias: Working Clock music dance
+    mode: restart
+    trace:
+      stored_traces: 0
+    triggers:
+      - trigger: state
+        entity_id: media_player.clock_example_music
+        to: null
+        id: player
+      - trigger: state
+        entity_id: switch.segmentcrew_music_dance
+        to:
+          - "on"
+          - "off"
+        id: switch
+      - trigger: time_pattern
+        seconds: "/5"
+        id: refresh
+    conditions:
+      - condition: template
+        value_template: "{{ states('switch.segmentcrew_music_dance') in ['on','off'] }}"
+    actions:
+      - variables:
+          playing: >-
+            {% set p = 'media_player.clock_example_music' %}
+            {% set a = states[p].attributes if is_state(p, 'playing') else {} %}
+            {% set title = a.get('media_title') | default('', true) | lower | trim %}
+            {% set artist = a.get('media_artist') | default('', true) | lower | trim %}
+            {% set uri = a.get('media_content_id') | default('', true) | lower %}
+            {% set app = a.get('app_name') | default('', true) | lower %}
+            {% set info = [title, uri, app] | join(' ') %}
+            {% set track = '://track/' in uri and a.get('active_queue') %}
+            {% set music_app = app in ['spotify','youtube music','apple music','tidal','qobuz','deezer',
+                                        'amazon music','plexamp','music assistant'] %}
+            {{ is_state('switch.segmentcrew_music_dance','on') and is_state(p,'playing')
+               and a.get('media_content_type') == 'music' and (track or (music_app and artist))
+               and title not in ['', 'unknown', 'unavailable', 'none'] and '://' not in title
+               and not a.get('restored') and not a.get('announce') and not a.get('is_announcement')
+               and not a.get('announcement') and not a.get('media_series_title') and not a.get('media_episode')
+               and not a.get('is_volume_muted') and (a.get('volume_level', 1) | float(0)) > 0
+               and not (info | regex_search('tts|piper|announce|working-clock-chime|notification|alarm|podcast|audiobook|video|media-source://')) }}
+      - condition: template
+        value_template: >-
+          {{ playing | bool(false) or (trigger is defined and trigger.id in ['player', 'switch']) }}
+      - action: esphome.crew64_music_gate
+        data:
+          mode: "{{ 1 if playing | bool(false) else 0 }}"
+
+  # Assign single Cast speakers below. Keep the four slot names on the left.
+  # Use a dedicated short clip (1-2 seconds). Never issue a global media_stop.
+  - id: working_clock_cast_alarm
+    alias: Working Clock Cast alarm
+    mode: restart
+    trace:
+      stored_traces: 0
+    triggers:
+      - trigger: state
+        entity_id: sensor.segmentcrew_alarm_route
+        to: null
+    actions:
+      - variables:
+          speakers:
+            Speaker 1: media_player.clock_example_speaker_1
+            Speaker 2: media_player.clock_example_speaker_2
+            Speaker 3: media_player.clock_example_speaker_3
+            Speaker 4: media_player.clock_example_speaker_4
+      # Keep this check inside actions. Any route change cancels an active repeat.
+      - condition: template
+        value_template: >-
+          {{ trigger is defined and trigger.platform == 'state'
+             and trigger.from_state is not none and trigger.from_state.state == 'Idle'
+             and trigger.to_state is not none and trigger.to_state.state in speakers
+             and not trigger.to_state.attributes.get('restored') }}
+      - variables:
+          route: "{{ trigger.to_state.state }}"
+          player: "{{ speakers[trigger.to_state.state] }}"
+      - repeat:
+          while:
+            - condition: template
+              value_template: >-
+                {{ repeat.index <= 38 and is_state('sensor.segmentcrew_alarm_route', route)
+                   and 0 <= as_timestamp(now()) - as_timestamp(trigger.to_state.last_changed, 0) < 300 }}
+          sequence:
+            - if:
+                - condition: state
+                  entity_id: sensor.segmentcrew_alarm_state
+                  state: Ringing
+                - condition: template
+                  value_template: >-
+                    {{ states(player) in ['idle','off'] and not state_attr(player,'restored')
+                       and state_attr(player,'is_volume_muted') is not true }}
+              then:
+                - action: media_player.play_media
+                  target:
+                    entity_id: "{{ player }}"
+                  data:
+                    media_content_id: media-source://media_source/local/working-clock-chime.mp3
+                    media_content_type: music
+                  continue_on_error: true
+            - delay:
+                seconds: 8

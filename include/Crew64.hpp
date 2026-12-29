@@ -15,6 +15,7 @@ inline float rgb[2][3] = {{.72f,.94f,1.f},{1.f,.72f,.22f}};
 constexpr Ink frost=0xb8efff, honey=0xffb838;
 constexpr int floorY=55, early=3500, arrive=52000-early, turn=60000-arrive, end=turn+4350;
 constexpr int digitX[4]={1,16,35,50};
+inline constexpr uint8_t skylineHeights[16]={5,9,6,3,7,5,11,6,4,8,6,3,6,10,5,7};
 constexpr int offX[7]={6,11,11,6,1,1,6};
 constexpr int offY[7]={15,21,33,39,33,21,27};
 constexpr bool vertical(int i) {return i>=0 && i!=0 && i!=3 && i!=6;}
@@ -42,6 +43,7 @@ struct View {
   float moon=-1.f;
   bool demo=false, showSeconds=true;
   Ink hour=frost, minute=honey;
+  bool lively=true, rainGear=false, performers=false;
 };
 
 // Rebuild the plan from time rather than frame advances. A missed frame, NTP
@@ -54,12 +56,14 @@ constexpr int tier(int slot){return (upperMask&(1<<slot))?0:1;}
 constexpr int pickup=4850, rush=3450, spacing=22, queueGap=13;
 struct Climber {
   int8_t digit=0,level=0,rank=0;
-  bool high=false;
+  bool high=false,leftIn=false,leftOut=false;
+  int8_t exitRank=0;
   int x() const {return digitX[digit]+6;}
   int feet() const {return (level?45:28)-(high?4:0);}
-  int side() const {return digit<2?1:-1;}
-  int gate() const {return digit<2?-8:71;}
-  int walk() const {return abs(x()-gate())+rank*spacing;}
+  int side(bool out=false) const {return digit<2 || (out?leftOut:leftIn)?1:-1;}
+  int gate(bool out=false) const {return side(out)>0?-8:71;}
+  int order(bool out=false) const {return out?exitRank:rank;}
+  int walk(bool out=false) const {return abs(x()-gate(out))+order(out)*spacing;}
 };
 struct Move {
   int8_t digit,other,src,dst,giver,taker,porter;
@@ -88,7 +92,39 @@ struct Move {
     return offX[slot]<6?-1:1;
   }
 };
-struct Pose {int x,feet,face,step;bool climbing;};
+enum class Gesture : uint8_t { Still, Blink, Elbow, Brim, Scratch };
+struct Pose {
+  int x,feet,face,step;
+  bool climbing;
+  Gesture gesture=Gesture::Still;
+  bool dancing=false;   // Draw this person only in the dance layer.
+  bool emptyTrip=false; // Legs between the dance floor and the supply gate.
+};
+
+// A short hesitation along a path. Distance and arrival time are inverses,
+// so an idle gesture can finish before the next step even after a frame skip.
+struct Pace {
+  int start,duration,pivot,hold;
+  int distance(int ms,int span) const {
+    int u=ms-start;
+    if(u<=0)return 0;
+    if(u>pivot)u-=u-pivot<hold?u-pivot:hold;
+    return u>=duration?span:u*span/duration;
+  }
+  int at(int length,int span) const {
+    int u=(length*duration+span-1)/span;
+    return start+u+(u>pivot?hold:0);
+  }
+};
+
+struct Rest {
+  int since,until;
+  void busy(int t,int a,int b){
+    if(t<a){if(a<until)until=a;}
+    else if(t>=b){if(b>since)since=b;}
+    else since=until;
+  }
+};
 
 struct Plan {
   Climber crew[8]{};
@@ -97,6 +133,148 @@ struct Plan {
   int8_t workers[4][2]{},helpers[4]{};
   int8_t front[4]{},back[4]{};
   scene::Face from{},to{};
+  // Stable throughout one transition, including the instant the date flips.
+  bool lively;
+  uint32_t seed=0;
+  // 0..7 are climbers, 8..15 are the two possible porters per ladder.
+  // Zero means an extra worker, otherwise the value is dancer index + 1.
+  uint8_t owner[16]{};
+  bool concert=false,outerPickup=false;
+  static int porterId(const Move& m){return 8+2*m.digit+m.porter;}
+  static int home(int i){return digitX[i]+6;}
+  void cast(){
+    int free=15;
+    auto assign=[&](int role,int i){
+      if(free&(1<<i)){owner[role]=i+1;free&=~(1<<i);}
+    };
+    // Keep each dancer next to the correct ladder on a change of hour.
+    // For just the minutes, fill from the right so the rest can dance
+    // undisturbed on the left. The upper worker always goes first.
+    if(line[0]){
+      for(int i=0;i<count;++i)assign(i,crew[i].digit);
+      for(int i=0;i<count;++i)if(!owner[i] && crew[i].digit==1)assign(i,0);
+    }
+    auto closest=[&](int role,int d){
+      if(owner[role])return;
+      for(int delta=0;delta<4;++delta)for(int s:{-1,1}){
+        int i=d+s*delta;
+        if(i>=0 && i<4 && (free&(1<<i))){assign(role,i);return;}
+      }
+    };
+    if(!line[0] && line[1]==4 && !helpers[2]){
+      // The outside dancer takes a single bar to the left depot, while
+      // the inside dancer steps to the far side of the ladder to wait.
+      outerPickup=true;
+      assign(workers[2][0],0);
+      assign(workers[2][1],1);
+    }
+    if(line[0] && (free&1) && line[1]==4)assign(workers[2][1],0);
+    if(line[0] && crew[0].digit==1 && (stock(0,0) || stock(0,turn)) &&
+       (line[0]==1 || (!stock(1,0) && !stock(1,turn)))){
+      // The outside worker collects the bar, the next waits by the rail.
+      outerPickup=true;
+      for(int i=0;i<count;++i)if(owner[i]==1)owner[i]=2;
+      owner[0]=1;
+    }
+    for(int d=3;d>=0;--d)for(int i=0;i<count;++i)
+      if(crew[i].digit==d)closest(i,d);
+    for(int d=3;d>=0;--d)for(int j=0;j<helpers[d];++j)
+      closest(8+2*d+j,d);
+  }
+  // Trace the route from the stage to the work site. Tracing it in reverse
+  // on the way down also takes a removed bar back to the depot. A load
+  // changes hands offscreen, never at the foot of the ladder.
+  Pose journey(int role,int t,int dest,int feet,int tierNo,bool loaded) const {
+    bool out=t>=turn;
+    int length=out?end-turn:begin, elapsed=out?end-1-t:t;
+    int i=owner[role]-1;
+    bool ground=tierNo>=2;
+    int digit=ground?(role-8)/2:crew[role].digit;
+    bool joined=!line[0] && line[1]>=4;
+    int gate=(i>=0?i<2:digit<2)?-8:71;
+    if(joined && ground && digit==2)gate=-8;
+    if(ground && i==1 && digit==3 && helpers[3]==1)gate=71;
+    if(i<0)gate=gate<0?-15:78;
+    int start=i<0?gate:home(i);
+    // Let the outer team clear the road before the inner crew reaches
+    // its ladder. Porters enter last, keeping a common pace in the queue.
+    int advance=joined && digit==3?1230:0;
+    if(line[0] && digit==3){
+      advance=tierNo==0 && !bridges && !out?2410:(out || bridges?1400:1110);
+    }
+    if(line[0] && digit==1 && line[0]==1 && !loaded && !outerPickup)advance=1680;
+    if(line[0] && digit==1 && tierNo==1 && i<0)advance=-195;
+    if(line[0] && digit==0 && tierNo==0){
+      int inner=workers[1][0];
+      advance=!loaded?410:stock(inner,t)?0:155;
+    }
+    if(line[0] && digit==2 && tierNo==1 && i<0 && !out && !bridges)advance=-330;
+    int climb=ground?0:tierNo==0?1630:770;
+    int finish=length-(ground?65:tierNo==0?620:535)-advance;
+    if(!ground)finish-=int(variation(role+231)%41);
+    int floorAt=finish-climb;
+    int distance=abs(start-dest);
+    int depart=floorAt-(distance*32+(ground?0:145));
+    int from=start;
+    auto walk=[&](int a,int b,int x,int y,bool empty){
+      int face=(b>a?1:-1)*(out?-1:1);
+      int pos=mix(a,b,progress(elapsed,x,y));
+      return Pose{pos,floorY,face,a==b?0:stride(t,role),false,Gesture::Still,false,empty};
+    };
+    if(outerPickup && !line[0] && digit==2 && tierNo==1 && elapsed<floorAt){
+      int slide=length-3530;
+      if(elapsed<slide)return {start,floorY,1,0,false,Gesture::Still,true,true};
+      if(elapsed<length-1820)return walk(start,49,slide,length-2310,false);
+      return walk(49,dest,length-1820,floorAt,false);
+    }
+    if(outerPickup && line[0] && i==1 && elapsed<floorAt){
+      int slide=length>4100?length-3970:40;
+      if(elapsed<slide)return {start,floorY,1,0,false,Gesture::Still,true,true};
+      if(elapsed<length-1840)return walk(start,31,slide,length-3450,false);
+      return walk(31,dest,length-1840,floorAt,false);
+    }
+    if(i<0){
+      // A fifth or later worker arrives from the edge on the same
+      // timetable, after the dancer on the top rung has gone up.
+      depart=floorAt-distance*32;
+      if(elapsed<depart)return {start,floorY,gate<0?1:-1,0,false};
+    } else if(loaded){
+      // Neighbours walk off together, then return one at a time. Both
+      // sides of the street have a depot, just beyond the last pixel.
+      int away=abs(start-gate),back=abs(dest-gate);
+      int returnAt=floorAt-32*back;
+      int collect=returnAt-180;
+      int march=length-(digit==3 && helpers[3]==1?4600:
+                         joined && digit==2?5020:
+                         line[0] && digit<=1?4520:3780);
+      if(march<100)march=100;
+      depart=march;
+      if(depart>collect-away*29)depart=collect-away*29;
+      if(depart<50)depart=50;
+      if(elapsed<depart)return {start,floorY,i<2?1:-1,0,false,Gesture::Still,true,true};
+      if(elapsed<returnAt){
+        int speed=digit==3 && helpers[3]==1?25:
+                 (joined && digit==2 && out)?10:
+                 (line[0] && digit==1 && out)?24:32;
+        if(collect>depart+away*speed)collect=depart+away*speed;
+        return walk(start,gate,depart,collect,true);
+      }
+      from=gate;
+      depart=returnAt;
+    } else if(elapsed<depart)
+      return {start,floorY,i<2?1:-1,0,false,Gesture::Still,true,true};
+    if(elapsed<floorAt)return walk(from,dest,depart,floorAt,false);
+    int height=mix(floorY,feet,progress(elapsed,floorAt,finish));
+    int face=(from<dest?1:-1)*(out?-1:1);
+    return {dest,height,face,height!=feet?stride(t,role):0,height<floorY};
+  }
+  int line[2]{},lastRank=0,exitSpan=0;
+  uint32_t variation(uint32_t key) const {
+    uint32_t n=seed+key*2654435761u;
+    n=(n^(n>>16))*2246822519u;
+    n=(n^(n>>13))*3266489917u;
+    return n^(n>>16);
+  }
   void add(int d,int e,int src,int dst) {
     int a=workers[d][tier(src<0?dst:src)],b=workers[e][tier(dst<0?src:dst)];
     moves[total++]={int8_t(d),int8_t(e),int8_t(src),int8_t(dst),int8_t(a),int8_t(b),-1,0,0};
@@ -168,6 +346,17 @@ struct Plan {
       m.start=at(reverse?b:a);m.stop=at(reverse?a:b);
     };
     for(int i:primary)book(i,0,850);
+    // Two independent attachments on the same ladder need not click in
+    // unison. Keep the outside edges of the slot and every shared cue.
+    if(lively && primary[0]>=0 && primary[1]>=0){
+      uint32_t beat=variation(31+d);
+      auto& first=moves[primary[beat&1]];
+      auto& second=moves[primary[1-(beat&1)]];
+      int slack=first.stop-first.start-450;
+      int shift=125+int((beat>>8)%145);
+      if(shift>slack)shift=slack;
+      if(shift>0){first.stop-=shift;second.start+=shift;}
+    }
     int clock=loaded?850:0,order=0;
     for(int k=0;k<2;++k)if(extra[k]>=0) {
       if(order)clock+=550;
@@ -211,13 +400,19 @@ struct Plan {
     for(int d=0;d<4;++d) {
       int wait=helpers[d]?450:0;
       if(linked[d])sequence(d,before[d]?begin:right+wait,before[d]?left-wait:turn);
-      else sequence(d,helpers[d]?begin:early+pickup,turn);
+      else {
+        // Independent, local jobs have room for a different reaction time.
+        int offset=(lively && !helpers[d] && count>2)?int(variation(47+d)%380):0;
+        sequence(d,helpers[d]?begin:early+pickup+offset,turn);
+      }
     }
   }
-  Plan(const View& v) {
+  Plan(const View& v):lively(v.lively) {
     from=scene::format(v.before.hour,v.before.minute);
     to=scene::format(v.after.hour,v.after.minute);
     if(v.phase<0)return;
+    const auto& c=v.before;
+    seed=uint32_t((((c.month*32+c.day)*24+c.hour)*60+c.minute)+1)*16777619u;
     int take[4]{},give[4]{};
     for(int d=0;d<4;++d)if(d<2?v.hour:v.minute) {
       auto delta=scene::diff(from.digits[d],to.digits[d]);
@@ -228,26 +423,56 @@ struct Plan {
       }
     }
     route(take,give);schedule();
-    for(int i=0;i<count;++i) {
-      auto& a=crew[i];
-      a.high=bridges || helpers[a.digit&2] || helpers[(a.digit&2)+1];
-      for(int k=0;k<count;++k) {
-        const auto& b=crew[k];
-        if(a.side()!=b.side())continue;
-        if((b.x()-a.x())*a.side()>0 || (b.digit==a.digit && b.level<a.level))++a.rank;
+    for(int i=0;i<count;++i)++line[crew[i].digit/2];
+    // For a minutes-only job the entire street is clear. Vary entrance
+    // and exit in shuffled blocks of four. Keep a double-porter queue in
+    // order on the same road, so no porter jumps across its own ladder.
+    if(lively && !line[0]){
+      uint32_t block=uint32_t(((c.month*32+c.day)*24+c.hour)*15+c.minute/4)*2654435761u;
+      int cue=(int(block>>30)+(block&512?3:1)*(c.minute%4))&3;
+      bool enterLeft=cue==1 || cue==2;
+      bool leaveLeft=(helpers[2]==2 || helpers[3]==2)?enterLeft:cue>=2;
+      for(int i=0;i<count;++i){
+        crew[i].leftIn=enterLeft;
+        crew[i].leftOut=leaveLeft;
       }
-      int distance=a.walk()+floorY-a.feet();
-      if(distance>span)span=distance;
     }
-    for(int d=0;d<4;++d)if(helpers[d]) {
-      int distance=queueLength(d);
-      if(distance>span)span=distance;
+    if(v.performers){
+      concert=true;
+      cast();
+      // Keep the queue of spare bars visible on the inner side.
+      for(int i=0;i<count;++i)if(helpers[crew[i].digit]==2)
+        crew[i].leftIn=crew[i].leftOut=crew[i].digit>=2;
+    }
+    // Workers enter in order of distance from their gate. With a different
+    // exit gate, the convoy order reverses between ladders, never on one.
+    for(bool out:{false,true}){
+      int& length=out?exitSpan:span;
+      for(int i=0;i<count;++i) {
+        auto& a=crew[i];
+        a.high=bridges || helpers[a.digit&2] || helpers[(a.digit&2)+1];
+        auto& rank=out?a.exitRank:a.rank;
+        for(int k=0;k<count;++k) {
+          const auto& b=crew[k];
+          if(a.side(out)!=b.side(out))continue;
+          if((b.x()-a.x())*a.side(out)>0 || (b.digit==a.digit && b.level<a.level))++rank;
+        }
+        int distance=a.walk(out)+floorY-a.feet();
+        if(distance>length)length=distance;
+      }
+      for(int d=0;d<4;++d) {
+        int tail=line[d/2]+helpers[d]-1;
+        if(tail>lastRank)lastRank=tail;
+        if(!helpers[d])continue;
+        int distance=queueLength(d,out);
+        if(distance>length)length=distance;
+      }
     }
   }
-  int queueLength(int d) const {
+  int queueLength(int d,bool out=false) const {
     const auto& lead=crew[moves[front[d]].giver];
-    int length=abs(lead.x()-lead.gate())+(helpers[d]-1)*queueGap;
-    for(int i=0;i<count;++i)if(crew[i].side()==lead.side())length+=spacing;
+    int length=abs(lead.x()-lead.gate(out))+(helpers[d]-1)*queueGap;
+    for(int i=0;i<count;++i)if(crew[i].side(out)==lead.side(out))length+=spacing;
     return length;
   }
   uint8_t mask(int d,int t) const {
@@ -259,14 +484,96 @@ struct Plan {
     }
     return uint8_t(bits);
   }
-  int travel(int t) const {
-    int delay=bridges?0:early, duration=begin-delay-50;
-    int clock=t<turn?t-delay:(end-t)*duration/(end-turn-200);
-    if(clock<=0)return 0;
-    if(clock>=duration)return span;
-    return clock*span/duration;
+  // Every following worker starts at least 125 ms later on the same
+  // approach. A pause is shorter than that margin: no overtaking, even
+  // where a full load turns the corner onto a shared ladder. Reverse the
+  // path with a fresh rhythm on the way home.
+  Pace pace(int d,int rank,bool out) const {
+    int start=out?0:(bridges?0:early);
+    int window=out?end-turn-200:begin-start-50;
+    uint32_t beat=variation(10*(d/2)+rank+(out?64:1));
+    int lane=((d/2)^int(variation(out?83:82)&1))?355:0;
+    int delay=lane+rank*155+int(beat%31);
+    int duration=window-lastRank*155-355-30-120;
+    int pivot=duration*(26+int((beat>>5)%50))/100;
+    return {start+delay,duration,pivot,int((beat>>12)%121)};
+  }
+  int travel(int t,int d,int rank) const {
+    // The original mode intentionally retains both integer rounding steps.
+    if(!lively){
+      int delay=bridges?0:early, duration=begin-delay-50;
+      int clock=t<turn?t-delay:(end-t)*duration/(end-turn-200);
+      if(clock<=0)return 0;
+      if(clock>=duration)return span;
+      return clock*span/duration;
+    }
+    bool out=t>=turn;
+    return pace(d,rank,out).distance(out?end-t:t,out?exitSpan:span);
+  }
+  int position(const Climber& j,int t) const {
+    int role=workers[j.digit][j.level];
+    if(concert){
+      if(t>=begin && t<turn)return floorY-j.feet();
+      auto p=journey(role,t,j.x(),j.feet(),j.level,stock(role,t)>0);
+      if(p.dancing || p.emptyTrip)return -4;
+      return floorY-p.feet-abs(j.x()-p.x);
+    }
+    return travel(t,j.digit,j.order(t>=turn))-j.walk(t>=turn);
+  }
+  Rest wait(const Climber& j) const {
+    int climb=floorY-j.feet();
+    return {pace(j.digit,j.rank,false).at(j.walk()+climb,span),
+            end-pace(j.digit,j.exitRank,true).at(j.walk(true)+climb,exitSpan)};
+  }
+  int stride(int t,int who,int classic=150) const {
+    if(!lively)return (t/classic)%2?1:-1;
+    uint32_t beat=variation(100+who);
+    int period=125+int(beat%52);
+    int u=(t+int((beat>>8)%310))%(2*period);
+    return u%period>period-26?0:(u<period?1:-1);
+  }
+  // An actor with both hands occupied can look around, but never releases
+  // a load to scratch a helmet. Only idle, empty porters pace on the street.
+  void idle(Pose& p,int who,int t,Rest gap,bool loaded) const {
+    constexpr int length=970;
+    if(gap.until-gap.since<length+200)return;
+    uint32_t beat=variation(140+who);
+    int room=gap.until-gap.since-length-200;
+    int start=gap.since+100+int(beat%unsigned(room<850?room+1:851));
+    int period=2240+int((beat>>10)%800);
+    if(t<start)return;
+    int index=(t-start)/period,age=(t-start)%period;
+    if(age>=length || start+index*period+length>gap.until-100)return;
+    // Give each ladder at most one helmet fiddler. Alternate the gesture
+    // with an occasional glance rather than endlessly looping the same pose.
+    int kind=(who+int(variation(188)%3))%3;
+    if(kind==1 && index%2)kind=2;
+    if(!loaded && !p.climbing && kind!=1){
+      // Stay inside the two-pixel spare clearance of the queue.
+      int offset=age<135 || age>=835?0:age<290 || age>=680?1:2;
+      p.x+=offset*p.face;
+      if(age>=485 && age<880)p.face=-p.face;
+      p.step=age<390 || age>=580?stride(t,who):0;
+    }else if(!loaded && kind==1){
+      // Lift one glove past the brim, rub twice, lower the elbow.
+      p.gesture=age<155 || age>=815?Gesture::Elbow:
+        (age>=260 && age<420)||(age>=545 && age<705)?Gesture::Scratch:Gesture::Brim;
+    }else{
+      if(age>=165 && age<775)p.face=-p.face;
+      if(age>=440 && age<545)p.gesture=Gesture::Blink;
+      if(kind==2 && age>=330 && age<580)p.step=p.face;
+    }
   }
   Pose porter(const Move& m,int t) const {
+    const int role=porterId(m);
+    if(concert && (t<begin || t>=turn)){
+      const bool out=t>=turn;
+      auto site=queuePose(m,out?turn-1:begin);
+      return journey(role,t,site.x,floorY,2+m.porter,out!=m.supply());
+    }
+    return queuePose(m,t);
+  }
+  Pose queuePose(const Move& m,int t) const {
     int d=m.digit,advance=0;
     const auto& lead=crew[m.giver];
     if(helpers[d]==2) {
@@ -282,29 +589,55 @@ struct Plan {
                             :1-progress(t,cross.stop,cross.stop+450);
       advance-=mix(0,queueGap,wait);
     }
-    int pos=travel(t)-queueLength(d);
-    int x=lead.x()+(advance-m.porter*queueGap+(pos<0?pos:0))*lead.side();
+    int rank=line[d/2]+m.porter,who=8+2*d+m.porter;
+    bool out=t>=turn;
+    int pos=travel(t,d,rank)-queueLength(d,out);
+    int x=lead.x()+(advance-m.porter*queueGap+(pos<0?pos:0))*lead.side(out);
     bool walking=pos<0 || (advance%queueGap!=0);
-    int direction=(t<turn?1:-1)*lead.side();
+    int direction=out && (!lively || walking)?-lead.side(true):lead.side();
     if(advance>0 && advance<queueGap)direction=(m.supply()?1:-1)*lead.side();
-    return {x,floorY,direction,walking?((t/150)%2?1:-1):0,false};
+    Pose p{x,floorY,direction,walking?stride(t,who):0,false};
+    if(lively && !walking) {
+      Rest gap{pace(d,rank,false).at(queueLength(d),span),
+               end-pace(d,rank,true).at(queueLength(d,true),exitSpan)};
+      gap.busy(t,m.start,m.stop);
+      if(helpers[d]==2){
+        const auto& a=moves[front[d]];const auto& b=moves[back[d]];
+        gap.busy(t,m.supply()?a.stop:b.stop,m.supply()?b.start:a.start);
+      }
+      if(bridges && (moves[0].digit==d || moves[0].other==d)){
+        const auto& cross=moves[0];
+        if(m.supply())gap.busy(t,cross.start-450,cross.start);
+        else gap.busy(t,cross.stop,cross.stop+450);
+      }
+      idle(p,who,t,gap,m.supply()?t<m.start:t>=m.stop);
+    }
+    return p;
   }
   Pose pose(const Climber& j,int t) const {
-    int pos=travel(t)-j.walk();
-    int x=j.x()+(pos<0?pos*j.side():0);
+    int role=workers[j.digit][j.level];
+    if(concert && (t<begin || t>=turn))
+      return journey(role,t,j.x(),j.feet(),j.level,stock(role,t)>0);
+    int who=2*j.digit+j.level;
+    int pos=position(j,t);
+    int x=j.x()+(pos<0?pos*j.side(t>=turn):0);
     int y=pos<0?floorY:floorY-pos;
     if(y<j.feet())y=j.feet();
-    int step=y==j.feet()?0:((t/150)%2?1:-1);
+    int step=y==j.feet()?0:stride(t,who);
     if(t>=begin && t<turn)for(int i=0;i<total;++i){
       const auto& m=moves[i];
       if(t<m.start || t>=m.stop || (m.digit!=j.digit && m.other!=j.digit))continue;
       float u=m.fraction(t);
       if(m.across() && j.level){
         int side=j.digit<2?1:-1,meet=side==1?23:40;
+        // The empty-handed receiver goes first and waits at the curb.
+        // On the return, the giver watches the loaded worker set off.
+        if(lively && j.digit==m.other && u<.4f)u=fminf(.4f,u+.065f);
+        if(lively && j.digit==m.digit && u>.6f)u=fmaxf(.6f,u-.065f);
         y=mix(j.feet(),floorY,Move::descent(u));
         x=mix(j.x(),meet,Move::street(u));
         bool paused=u>=.4f && u<=.6f;
-        step=(u<.09f || u>.91f || paused)?0:((t/120)%2?1:-1);
+        step=(u<.09f || u>.91f || paused)?0:stride(t,who,120);
         return {x,y,(u<=.6f?1:-1)*side,step,y!=floorY};
       }
       if(m.porter>=0 && !crew[m.giver].level) {
@@ -316,7 +649,18 @@ struct Plan {
       if(f>0 && f<1)step=(offset%2?1:-1)*direction;
       break;
     }
-    return {x,y,(t<turn?1:-1)*j.side(),step,y!=floorY};
+    Pose p{x,y,t<turn || (lively && y==j.feet())?j.side():-j.side(true),step,y!=floorY};
+    if(lively && y==j.feet() && !step){
+      int index=workers[j.digit][j.level];
+      Rest gap=wait(j);
+      for(int i=0;i<total;++i){
+        const auto& m=moves[i];
+        if(m.giver==index || m.taker==index || (m.porter>=0 && m.digit==j.digit && j.level))
+          gap.busy(t,m.start,m.stop);
+      }
+      idle(p,who,t,gap,stock(index,t)!=0);
+    }
+    return p;
   }
   int stock(int index,int t) const {
     int n=0;
@@ -379,12 +723,16 @@ struct Canvas {
     printGlyph(55,date.month%10,numeral);
   }
   void backdrop(const View& v) {
-    // Silhouettes remain well below the contrast of the digits and crew.
-    static constexpr int heights[]={5,9,6,3,7,5,11,6,4,8,6,3,6,10,5,7};
+    // At 0.1% these facades still occupy different HUB75 channel slots
+    // (blue, teal and violet). Neighbours must never share a silhouette.
+    const auto& heights=skylineHeights;
+    static constexpr Ink palette[]={0x10234f,0x0b5365,0x4b2b70};
+    static constexpr uint8_t buildings[]={0,1,2,0,1,0,2,1,0,1,2,0,2,1,0,2};
     for(int b=0;b<16;++b) {
       int top=floorY-heights[b]+1;
-      box(b*4,top,4,heights[b],b%3?0x102338:0x142d45);
-      if(heights[b]>=9) box(4*b+1,top-2,1,2,0x283d51);
+      const Ink facade=palette[buildings[b]];
+      box(b*4,top,4,heights[b],facade);
+      if(heights[b]>=9) box(4*b+1,top-2,1,2,0x476885);
       // Independent, slow fades. A room remains lit for tens of seconds.
       for(int j=top+1;j<floorY;j+=3) {
         uint32_t room=uint32_t(b*4+(j-top)/3+1);
@@ -393,8 +741,9 @@ struct Canvas {
         uint32_t age=(v.townMs%cycle+seed%cycle)%cycle;
         uint32_t on=cycle/4+(seed>>10)%8000;
         float a=ease(progress(age,0,850))*(1-ease(progress(age,on,on+950)));
-        int r=mix(29,seed&32?205:178,a),g=mix(52,seed&32?148:106,a),blue=mix(74,54,a);
-        dot(b*4+1+(j+b)%2,j,Ink((r<<16)|(g<<8)|blue));
+        // An unlit room belongs to its own building, even mid-fade.
+        const Ink window=blend(shade(facade,185),seed&32?0xcd9436:0xb26a36,a);
+        dot(b*4+1+(j+b)%2,j,window);
       }
     }
     box(0,56,64,1,0x5589a1);
@@ -413,10 +762,13 @@ struct Canvas {
     }
     calendar(v.live,v.moon);
   }
+  // Keep the selected RGB value on the ridge. At full channel strength
+  // the two bevels use 21 and 8 of 65 light slots on this panel.
+  static Ink bevel(Ink c,int light) {return shade(c,130+light);}
   void segment(int x,int y,bool vert,Ink c) {
     for(int dh=-1;dh<=1;++dh) {
       int r=dh==0?5:4;
-      Ink col=dh==0?c:shade(c,dh<0?220:176);
+      Ink col=dh==0?c:bevel(c,dh<0?30:-30);
       if(vert) box(x+dh,y-r,1,2*r+1,col);
       else box(x-r,y+dh,2*r+1,1,col);
     }
@@ -426,10 +778,14 @@ struct Canvas {
     float a=cosf(angle),b=sinf(angle);
     if(fabsf(b)<.04f){segment(x,y,false,c);return;}
     if(fabsf(a)<.04f){segment(x,y,true,c);return;}
+    // Project the upper-left light onto the rotating bar normal. This
+    // keeps the lit edge on the left when the bar reaches vertical.
+    const int light=int(lroundf(30*fminf(1.f,fmaxf(-1.f,a-b))));
+    const Ink upper=bevel(c,light),lower=bevel(c,-light);
     for(int j=-5;j<=5;++j)for(int i=-5;i<=5;++i){
       float u=i*a+j*b,v=j*a-i*b;
       if(fabsf(v)>1.5f || fabsf(u)+fabsf(v)>5.5f)continue;
-      dot(x+i,y+j,fabsf(v)<.5f?c:shade(c,v<0?220:176));
+      dot(x+i,y+j,fabsf(v)<.5f?c:(v<0?upper:lower));
     }
   }
   void ladder(int x,int top) {
@@ -439,7 +795,41 @@ struct Canvas {
     }
     if(top<floorY) {dot(x-3,top,0xff9f42);dot(x+3,top,0xff9f42);}
   }
-  void worker(int x,int feet,int face,int step,bool climb,bool lift) {
+  // Tiny helmet-mounted umbrellas. The hinged ribs close on the last few
+  // steps to a ladder. Paint these before ladders, loads and hands so even
+  // a neighbouring climber always stays in front of the fabric.
+  void canopy(int x,int spread,bool cool){
+    if(spread<1)return;
+    const int top=floorY-14;
+    const Ink bright=cool?0x22e7dd:0xff5564;
+    const Ink dark=cool?0x0981bd:0xc41c51;
+    const Ink stripe=cool?0xffef99:0xfff3dd;
+    if(spread>=4){
+      dot(x,top,0xffcf59);
+      box(x-2,top+1,5,1,stripe);
+      dot(x,top+1,bright);
+      box(x-4,top+2,9,1,bright);
+      for(int s:{-1,1}){
+        dot(x+s,top+2,stripe);
+        dot(x+s*2,top+2,stripe);
+        dot(x+s*4,top+2,dark);
+      }
+      for(int dx=-5;dx<=5;++dx){
+        int a=abs(dx);
+        dot(x+dx,top+3,(a==2 || a==3)?stripe:a==5?dark:bright);
+        if(a==5 || a==2)dot(x+dx,top+4,a==5?dark:shade(stripe,190));
+      }
+    }else{
+      int r=1+spread;
+      box(x-r,top+3,2*r+1,1,dark);
+      box(x-r+1,top+2,2*r-1,1,bright);
+      for(int s:{-1,1})dot(x+s*(r-1),top+3,stripe);
+      dot(x,top+1,0xffcf59);
+    }
+    dot(x,top+4,0xffc149);
+  }
+  void worker(int x,int feet,int face,int step,bool climb,bool lift,
+              Gesture gesture=Gesture::Still,bool rainGear=false) {
     const int y=feet-9;
     const Ink gold=0xffad18, highlight=0xffeb7a, skin=0xffbd8a,blue=0x2189ed;
     // Transparent sprite: paint only occupied pixels over the existing scene.
@@ -459,9 +849,21 @@ struct Canvas {
     }
     box(x-2,y+3,5,2,0x9d4827);
     box(x-1+face,y+3,3,2,skin);
-    dot(x+face,y+3,0x1c151b);
+    if(gesture!=Gesture::Blink)dot(x+face,y+3,0x1c151b);
     box(x-1,y,3,1,highlight);box(x-2,y+1,5,1,gold);
     dot(x-1,y+1,highlight);box(x-3,y+2,7,1,0xff8b12);
+    // When folded only the striped band remains on the hard hat itself.
+    if(rainGear)for(int s:{-1,1}){
+      dot(x+s,y+1,0xfff3dd);
+      dot(x+2*s,y+1,0xed4655);
+    }
+    if(gesture>=Gesture::Elbow && !lift){
+      int hand=gesture==Gesture::Elbow?3:gesture==Gesture::Brim?2:1;
+      int elbow=x+3*face;
+      box(elbow,y+hand,1,6-hand,0xff6327);
+      box(elbow,y+hand,1,2,0xfff2d3);
+      if(hand==1)dot(elbow-face,y+hand,0xfff2d3);
+    }
   }
   // A gloved hand extends to the end of the bar alongside the ladder.
   void reach(int x,int feet,int side,int hand) {
@@ -492,14 +894,27 @@ struct Canvas {
     for(int i=0;i<plan.count;++i){
       const auto& j=plan.crew[i];
       people[i]=plan.pose(j,t);
+      const auto& p=people[i];
+      if(v.rainGear && !p.dancing && !p.climbing && (t<plan.begin || t>=turn) && !plan.stock(i,t))
+        canopy(p.x,abs(j.x()-p.x),j.level!=0);
+    }
+    if(v.rainGear)for(int i=0;i<plan.total;++i){
+      const auto& m=plan.moves[i];
+      if(m.porter<0)continue;
+      int freeMs=m.supply()?t-m.stop:m.start-t;
+      auto p=plan.porter(m,t);
+      if(freeMs>0 && !p.dancing)canopy(p.x,freeMs/65,m.porter==0);
+    }
+    for(int i=0;i<plan.count;++i){
+      const auto& j=plan.crew[i];
       if(i && plan.crew[i-1].digit==j.digit)continue;
-      int reach=plan.travel(t)-j.walk()+4;
+      int reach=plan.position(j,t)+4;
       if(reach>0)ladder(j.x(),mix(floorY,j.feet()-9,ease(progress(reach,0,13))));
     }
     for(int i=0;i<plan.count;++i){
       const auto& j=plan.crew[i];
       const auto& p=people[i];
-      if(plan.stock(i,t)){
+      if(!p.emptyTrip && plan.stock(i,t)){
         carrying[i]=working[i]=true;
         segment(p.x,p.feet-11,false,color(j.digit));
       }
@@ -510,11 +925,12 @@ struct Canvas {
       const Move& m=plan.moves[i];
       if(m.porter<0)continue;
       Pose p=plan.porter(m,t);
-      bool loaded=m.supply()?t<m.start:t>=m.stop;
+      if(p.dancing)continue;
+      bool loaded=!p.emptyTrip && (m.supply()?t<m.start:t>=m.stop);
       bool handing=t>=m.start && t<m.stop && m.delivery(t)<.36f;
       if(loaded)segment(p.x,p.feet-11,false,color(m.digit));
       if(handing)p.face=m.side();
-      worker(p.x,p.feet,p.face,p.step,false,loaded || handing);
+      worker(p.x,p.feet,p.face,p.step,false,loaded || handing,p.gesture,v.rainGear);
       if(loaded)overhead(p);
       if(handing && m.delivery(t)>.12f)reach(p.x,p.feet,p.face,48);
     }
@@ -637,7 +1053,8 @@ struct Canvas {
     }
     for(int i=0;i<plan.count;++i){
       const auto& p=people[i];
-      worker(p.x,p.feet,p.face,p.step,p.climbing,working[i]);
+      if(p.dancing)continue;
+      worker(p.x,p.feet,p.face,p.step,p.climbing,working[i],p.gesture,v.rainGear);
       if(carrying[i])overhead(p);
       if(arms[i]){
         reach(p.x,p.feet,arms[i],hands[i]);
@@ -645,10 +1062,9 @@ struct Canvas {
       }
     }
   }
-  void draw(const View& v) {
+  void base(const View& v,const Plan& plan) {
     for(auto &p:pixels)p=0;
     backdrop(v);
-    Plan plan(v);
     for(int d=0;d<4;++d) {
       Ink color=d<2?v.hour:v.minute;
       if(!color)continue;
@@ -658,6 +1074,10 @@ struct Canvas {
     }
     if(v.hour && v.minute) for(int y:{21,33})
       box(31,y-1,2,3,v.live.second%2?0x31607c:0x87e1fa);
+  }
+  void draw(const View& v) {
+    Plan plan(v);
+    base(v,plan);
     crewScene(plan,v);
   }
 };

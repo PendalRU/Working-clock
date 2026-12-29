@@ -1,4 +1,4 @@
-# Shared display, timekeeping and settings for both editions.
+# Shared board, local alarm, renderer, controls and timekeeping.
 esphome:
   friendly_name: SegmentCrew
   min_version: 2026.11.3
@@ -6,10 +6,32 @@ esphome:
     - upstream/Segments.hpp
     - include/Moon.hpp
     - include/Crew64.hpp
+    - include/Weather.hpp
+    - include/WeatherFeed.hpp
+    - include/Clouds.hpp
+    - include/Notices.hpp
+    - include/Alarm.hpp
+    - include/AlarmArt.hpp
+    - include/Beat.hpp
+    - include/BoardSound.hpp
+    - include/Party.hpp
+    - include/Dance.hpp
+    - include/Snowman.hpp
+    - include/SceneInput.hpp
   on_boot:
     priority: -100
     then:
       - pcf85063.read_time: {id: wall_rtc}
+      - lambda: |-
+          crew::sound.setup();
+          // Keep the ES7210 in standby even on a warm reset from older firmware.
+          static constexpr uint8_t standby[][2]={
+            {0x47,0xff},{0x48,0xff},{0x49,0xff},{0x4a,0xff},{0x4b,0xff},
+            {0x4c,0xff},{0x40,0xc0},{0x01,0x7f},{0x06,0x07}
+          };
+          for(const auto &reg:standby) id(clock_bus).write(0x40,reg,2);
+          id(city_weather).publish_state(crew::WeatherFeed::normal(id(weather_base)));
+      - script.execute: read_scene
 
 esp32:
   variant: esp32s3
@@ -19,7 +41,10 @@ esp32:
   framework:
     type: esp-idf
     advanced:
+      include_builtin_idf_components: [esp_driver_i2s]
       flash_chip: mxic_opi
+      enable_ota_rollback: true
+      enable_idf_experimental_features: true  # Required by ESPHome for OTA on 32 MB boards
 
 psram:
   mode: octal
@@ -27,6 +52,11 @@ psram:
 logger:
   hardware_uart: USB_SERIAL_JTAG
   level: WARN
+
+safe_mode:
+  boot_is_good_after: 60s
+  boot_is_good_on_shutdown: false
+  num_attempts: 5
 wifi:
   reboot_timeout: 0s
   power_save_mode: none
@@ -34,10 +64,40 @@ preferences:
   flash_write_interval: 1min
 
 i2c:
+  id: clock_bus
   sda: GPIO47
   scl: GPIO48
   scan: false
   frequency: 100kHz
+audio_dac:
+  - platform: es8311
+    id: clock_dac
+    address: 0x18
+    use_microphone: false
+    sample_rate: 16000
+    bits_per_sample: 16bit
+
+binary_sensor:
+  - platform: gpio
+    internal: true
+    id: alarm_key
+    pin:
+      number: GPIO0
+      mode: INPUT_PULLUP
+      inverted: true
+      ignore_strapping_warning: true
+    filters:
+      - delayed_on_off: 35ms
+    on_click:
+      - min_length: 45ms
+        max_length: 999ms
+        then:
+          - lambda: crew::wake.snooze(millis());
+      - min_length: 1s
+        max_length: 15s
+        then:
+          - lambda: if (crew::wake.stop()) id(alarm_enabled).turn_off();
+
 time:
   - platform: pcf85063
     id: wall_rtc
@@ -47,19 +107,48 @@ time:
     id: net_time
     timezone: ${clock_timezone}
     update_interval: 6h
-    servers: [0.pool.ntp.org, 1.pool.ntp.org, 2.pool.ntp.org]
+    servers: [0.pool.ntp.org, 1.pool.ntp.org, time.cloudflare.com]
     on_time_sync:
       then:
         - pcf85063.write_time: {id: wall_rtc}
 
 globals:
+  - id: last_alarm
+    type: uint32_t
+    restore_value: true
+    initial_value: '0'
+  - id: weather_base
+    type: uint8_t
+    restore_value: true
+    initial_value: '0'
   - id: demo_started
     type: uint32_t
     initial_value: '0'
 
 interval:
+  - interval: 10ms
+    then:
+      - lambda: |-
+          const uint32_t ms=millis();
+          const bool local_alarm=crew::wake.phase==crew::Alarm::Ring &&
+              !crew::wake.route && !id(clock_dac).is_failed();
+          auto want=local_alarm ? crew::BoardSound::Play : crew::BoardSound::Quiet;
+          crew::sound.service(ms,want,id(clock_volume).state);
+  - interval: 200ms
+    then:
+      - lambda: |-
+          const auto stamp=id(wall_rtc).now();
+          const bool valid=stamp.is_valid() && stamp.year>=2025 && stamp.year<2100;
+          const uint32_t day=valid ? uint32_t(((stamp.year-2024)*13+stamp.month)*32+stamp.day_of_month):0;
+          const int schedule=id(alarm_time).hour*60+id(alarm_time).minute;
+          if(crew::wake.tick(millis(),id(alarm_enabled).state,valid,day,stamp.day_of_week-1,
+              stamp.hour*60+stamp.minute,schedule,id(alarm_repeat).active_index().value_or(0),
+              crew::inputs.alarmTarget,id(last_alarm))) id(alarm_enabled).turn_off();
+          const char *status=crew::wake.status(id(alarm_enabled).state,valid);
+          if(id(alarm_status).state!=status) id(alarm_status).publish_state(status);
   - interval: 50ms
     then:
+      - script.execute: read_scene
       - component.update: panel
 
 output:
@@ -154,6 +243,20 @@ number:
     restore_value: true
     initial_value: 4
 
+
+  - platform: template
+    name: Clock volume
+    id: clock_volume
+    icon: mdi:volume-medium
+    unit_of_measurement: '%'
+    min_value: 1
+    max_value: 100
+    step: 1
+    mode: ${brightness_mode}
+    optimistic: true
+    restore_value: true
+    initial_value: 35
+
 datetime:
   - platform: template
     type: time
@@ -171,6 +274,15 @@ datetime:
     optimistic: true
     restore_value: true
     initial_value: "08:00:00"
+
+  - platform: template
+    type: time
+    id: alarm_time
+    name: Alarm time
+    icon: mdi:alarm
+    optimistic: true
+    restore_value: true
+    initial_value: "07:00:00"
 
 switch:
   - platform: template
@@ -198,6 +310,21 @@ switch:
     optimistic: true
     restore_mode: RESTORE_DEFAULT_ON
 
+  - platform: template
+    name: Alarm enabled
+    id: alarm_enabled
+    icon: mdi:alarm
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+
+
+  - platform: template
+    name: New Year fireworks
+    id: new_year_fireworks
+    icon: mdi:firework
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+
 select:
   - platform: template
     name: Rotation
@@ -208,6 +335,40 @@ select:
     optimistic: true
     entity_category: config
     icon: mdi:screen-rotation
+  - platform: template
+    name: Worker style
+    id: worker_style
+    options: ['Classic', 'Lively']
+    initial_option: 'Lively'
+    optimistic: true
+    restore_value: true
+    entity_category: config
+    icon: mdi:account-hard-hat
+  - platform: template
+    name: City weather
+    id: city_weather
+    options: ['Auto', 'Off', 'Clouds only', 'Precipitation only', 'Rain (30s)', 'Snow (30s)']
+    initial_option: 'Auto'
+    optimistic: true
+    entity_category: config
+    icon: mdi:weather-partly-snowy-rainy
+    set_action:
+      - lambda: |-
+          if (x == "Auto") id(weather_base) = crew::WeatherFeed::Auto;
+          else if (x == "Off") id(weather_base) = crew::WeatherFeed::Off;
+          else if (x == "Clouds only") id(weather_base) = crew::WeatherFeed::Clouds;
+          else if (x == "Precipitation only") id(weather_base) = crew::WeatherFeed::Precipitation;
+          else crew::weatherFeed.started = millis();
+
+  - platform: template
+    name: Alarm repeat
+    id: alarm_repeat
+    options: ['Once', 'Every day', 'Weekdays', 'Weekends']
+    initial_option: 'Once'
+    optimistic: true
+    restore_value: true
+    entity_category: config
+    icon: mdi:calendar-clock
 
 button:
   - platform: template
@@ -216,7 +377,34 @@ button:
     icon: mdi:movie-play
     on_press:
       then:
-        - lambda: id(demo_started) = millis();
+        - lambda: |-
+            crew::notices.clear();
+            id(demo_started) = millis();
+
+  - platform: template
+    name: Tools · Stop alarm
+    icon: mdi:alarm-off
+    on_press:
+      then:
+        - lambda: if (crew::wake.stop()) id(alarm_enabled).turn_off();
+  - platform: template
+    name: Tools · Snooze 9 min
+    icon: mdi:alarm-snooze
+    on_press:
+      then:
+        - lambda: crew::wake.snooze(millis());
+
+text_sensor:
+  - platform: template
+    id: alarm_status
+    name: Alarm state
+    icon: mdi:alarm-check
+    update_interval: never
+  - platform: template
+    id: showing
+    name: Now showing
+    icon: mdi:monitor-eye
+    update_interval: never
 
 sensor:
   - platform: wifi_signal
@@ -259,6 +447,30 @@ display:
     lambda: |-
       static crew::Canvas screen;
       static int previous=-1;
+      static int last_status=-1;
+      const uint32_t now=millis();
+      const size_t selected = id(city_weather).active_index().value_or(0);
+      const size_t active = crew::weatherFeed.mode(selected, id(weather_base), now);
+      if (active != selected) id(city_weather).publish_state(active);
+      const auto &inputs = crew::inputs;
+      const bool online = inputs.online;
+      const auto weather = crew::weatherFeed.condition(active, online);
+      float cover = online ? inputs.cover : 0;
+      if (crew::WeatherFeed::preview(active)) cover=fmaxf(cover,65.f);
+      crew::sky::clouds.advance(now,online ? inputs.speed : 0,inputs.bearing,cover,id(animate).state);
+      const auto alert=inputs.alert;
+      const uint32_t elapsed=now-id(demo_started);
+      if(id(demo_started) && elapsed>=crew::demoLength) id(demo_started)=0;
+      const bool ringing=crew::wake.phase==crew::Alarm::Ring;
+      const bool snoozing=crew::wake.phase==crew::Alarm::Snooze;
+      const bool dancing=inputs.dance && id(animate).state && !ringing;
+      if(!id(screen_on).state || !id(animate).state || ringing || alert || id(demo_started))
+        crew::stage=crew::DanceStage{};
+      const int status=!id(screen_on).state?13:ringing?11:alert?int(alert):id(demo_started)?10:(dancing || crew::stage.active())?12:0;
+      if (last_status!=status) {
+        id(showing).publish_state(crew::Notices::label(status));
+        last_status=status;
+      }
       if (!id(screen_on).state) {
         it.fill(Color::BLACK);
         return;
@@ -266,6 +478,9 @@ display:
       timeval tv{};
       gettimeofday(&tv,nullptr);
       crew::View face;
+      face.rainGear=weather==crew::Weather::Rain || weather==crew::Weather::Downpour ||
+          weather==crew::Weather::Lightning || weather==crew::Weather::Sleet;
+      face.lively=id(worker_style).active_index().value_or(1)==1;
       face.showSeconds=id(seconds_bar).state;
       face.hour=crew::tint(0);
       face.minute=crew::tint(1);
@@ -273,8 +488,6 @@ display:
         auto z=ESPTime::from_epoch_local(sec);
         return crew::Clock{z.hour,z.minute,z.second,z.day_of_month,z.month,z.day_of_week-1};
       };
-      uint32_t now=millis(), elapsed=now-id(demo_started);
-      if(id(demo_started) && elapsed>=crew::demoLength) id(demo_started)=0;
       bool valid=tv.tv_sec>=1735689600LL && tv.tv_sec<4102444800LL;
       const auto date=valid?local(tv.tv_sec):crew::Clock{};
       if(id(demo_started) || !valid)
@@ -300,7 +513,35 @@ display:
         }
         face.moon=phase;
       }
-      screen.draw(face);
+      #ifdef USE_API
+      const uint32_t age=id(animate).state?crew::notices.elapsed(now):0;
+      if (!ringing && alert==crew::AirCheck) {
+        const auto &r=crew::readings;
+        crew::drawAirReport(screen,age,r.ppm,r.temp10,r.humidity,r.limit);
+      } else if (!ringing && alert) crew::drawNotice(screen,alert,age);
+      else
+      #endif
+      {
+        const bool musicScene=!face.demo && !ringing && (dancing || crew::stage.active());
+        auto paintSky=[&](crew::Canvas &sky){
+          crew::drawWeather(sky,weather,id(animate).state ? now : 0);
+          if (crew::WeatherFeed::clouds(active,online)) crew::sky::clouds.draw(sky,weather);
+        };
+        if(musicScene){
+          crew::stage.draw(screen,face,now,dancing,paintSky);
+        } else screen.draw(face);
+        const bool fireworks=crew::newYear(id(new_year_fireworks).state && id(animate).state,
+            valid,date.month,date.day,date.hour,date.minute);
+        if (!musicScene && !ringing && !snoozing && !fireworks && weather==crew::Weather::Snow) {
+          auto winter=face;
+          if (!id(animate).state) winter.live.second=25;
+          crew::drawSnowman(screen,winter,id(animate).state?uint32_t(tv.tv_usec/1000):0u);
+        }
+        if (fireworks) crew::drawFireworks(screen,1000u*(60*date.minute+date.second)+tv.tv_usec/1000);
+        if(!musicScene)paintSky(screen);
+        if ((ringing || snoozing) && face.phase<0)
+          crew::alarmIcon(screen,now-crew::wake.started,id(animate).state,snoozing);
+      }
       int r=id(orientation).active_index().value_or(0);
       for(int y=0;y<64;++y) for(int x=0;x<64;++x) {
         auto ink=level.apply(screen.pixels[y*64+x]);

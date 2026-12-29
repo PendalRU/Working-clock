@@ -225,7 +225,7 @@ static void checkCalendar(){
   assert(v.live.dow==1 && v.live.day==28);
   expected=Canvas{};expected.calendar({0,0,0,28,12,1});assert(same());
   demo(v,0);actual.draw(v);assert(!same() && v.live.day==0);
-  puts("Calendar stable across all preview frames, 60 real seconds and Prague midnight OK");
+  puts("Calendar stable across all preview frames, 60 real seconds and local midnight OK");
 }
 static void checkCity() {
   Canvas base,other;
@@ -241,8 +241,48 @@ static void checkCity() {
       if((base.pixels[i]>>16)>120 && (other.pixels[i]>>16)<40)++last;
     }
   }
-  assert(first>=20 && last>0);
+  assert(first==29 && last>0);
   printf("%d windows confirmed with independent light cycles\n",first);
+}
+static void checkContrast() {
+  // Compare emitted BCM weights rather than RGB inputs. The lowest night
+  // setting used to collapse both old facade colours to black.
+  Canvas town;
+  town.backdrop(View{});
+  auto slots=[](Ink c){
+    return (Ink(curve.weight[c>>16])<<16) | (Ink(curve.weight[(c>>8)&255])<<8) | curve.weight[c&255];
+  };
+  for(int n=1;n<=10;++n) {
+    auto level=brightness(n/10.f);
+    Ink last=0;
+    for(int b=0;b<16;++b) {
+      Ink current=slots(level.apply(town.pixels[64*floorY+4*b]));
+      assert(current && current!=last);
+      last=current;
+    }
+    for(Ink color:{frost,honey,0x3346ffu,0x2bff6eu,0xff0000u,0x0000ffu}) {
+      auto peak=[&](Ink c){
+        Ink v=slots(level.apply(c));
+        return std::max({v>>16,(v>>8)&255,v&255});
+      };
+      for(bool vertical:{false,true}) {
+        Canvas bar;
+        bar.segment(32,32,vertical,color);
+        const int center=32*64+32,across=vertical?1:64;
+        assert(bar.pixels[center]==color);
+        int ridge=peak(color),lit=peak(bar.pixels[center-across]),shadow=peak(bar.pixels[center+across]);
+        assert(shadow>0 && shadow<lit && 2*lit<ridge);
+        if(n==10)assert(ridge==65 && lit==21 && shadow==8);
+      }
+    }
+  }
+  for(int deg:{-87,-3,3,87}) {
+    Canvas bar;
+    bar.load(32,32,deg*(3.14159265f/180.f),frost);
+    int across=abs(deg)>45?1:64;
+    assert(bar.pixels[32*64+32-across]>bar.pixels[32*64+32+across]);
+  }
+  puts("Distinct neighbouring buildings and three bar tones down to 0.1% OK");
 }
 static void checkLevels() {
   constexpr int a=22*3600,b=8*3600;
@@ -351,9 +391,10 @@ static void checkBarSize(){
   }
 }
 int main() {
-  setenv("TZ","Europe/Prague",1);tzset();
+  setenv("TZ","Europe/Berlin",1);tzset();
   checkCity();
   checkLevels();
+  checkContrast();
   checkCarry();
   checkBarSize();
   checkTeams();

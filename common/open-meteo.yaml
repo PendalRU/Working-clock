@@ -1,0 +1,64 @@
+# Standalone, opt-in. The ESPHome HTTP component supplies TLS, CA roots
+# and JSON support. OpenMeteo.hpp keeps the network call off the clock loop.
+esphome:
+  includes:
+    - include/OpenMeteo.hpp
+
+esp32:
+  framework:
+    sdkconfig_options:
+      CONFIG_MBEDTLS_HAVE_TIME_DATE: "y"
+
+http_request:
+  verify_ssl: true
+  follow_redirects: false
+
+switch:
+  - platform: template
+    name: Open-Meteo
+    id: meteo_enabled
+    icon: mdi:weather-cloudy
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+
+number:
+  - platform: template
+    id: meteo_latitude
+    name: Weather latitude
+    min_value: -90
+    max_value: 90
+    step: 0.01
+    mode: box
+    initial_value: 0
+    optimistic: true
+    restore_value: true
+  - platform: template
+    id: meteo_longitude
+    name: Weather longitude
+    min_value: -180
+    max_value: 180
+    step: 0.01
+    mode: box
+    initial_value: 0
+    optimistic: true
+    restore_value: true
+
+text_sensor:
+  - platform: template
+    id: weather_data
+    name: Weather data
+    entity_category: diagnostic
+    icon: mdi:weather-windy
+    update_interval: never
+
+interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          const auto utc = id(wall_rtc).utcnow();
+          const auto status = crew::meteo.tick(
+              millis(), utc.is_valid() ? int64_t(utc.timestamp) : 0,
+              id(meteo_enabled).state && id(weather_base) != crew::WeatherFeed::Off,
+              id(meteo_latitude).state, id(meteo_longitude).state,
+              wifi::global_wifi_component->is_connected(), crew::wake.phase == crew::Alarm::Ring);
+          if (id(weather_data).state != status) id(weather_data).publish_state(status);

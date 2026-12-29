@@ -28,7 +28,7 @@ inline float moonPhase(int64_t utcSeconds) {
   return turn-floorf(turn);
 }
 
-// A 7×7 disk with a thin blue earthshine rim. In Prague waxing lights
+// A 7×7 disk with a thin blue earthshine rim. In this northern view waxing lights
 // the right limb, waning the left. Negative phase means no valid time.
 inline uint32_t moonPixel(float phase,int x,int y) {
   if(!(phase>=0.f && phase<=1.f) || unsigned(x)>6 || unsigned(y)>6)return 0;

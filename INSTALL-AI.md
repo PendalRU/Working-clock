@@ -1,0 +1,11 @@
+# Working Clock · AI install
+
+Use this file as the installation brief. Read other files only for a specific issue. Work in a local checkout of https://github.com/PendalRU/Working-clock. Never print secrets, raw config output or generated C++. Keep firmware private.
+
+1. Confirm the target is **Waveshare ESP32-S3-RGB-Matrix, 32 MB octal flash, 16 MB PSRAM, HUB75E 64×64 1:32**. Power off for wiring. Connect to IN. Use separate rated 5 V panel power, USB data for flashing and optional speaker on SPK. Preserve existing settings and firmware before replacement.
+2. Get edition, IANA time zone, confirmed device and install type. Set `CFG` to `home-assistant.yaml` or `standalone.yaml`. From repo root use Python 3.12/3.13 in a venv, then `python -m pip install -r requirements.txt`.
+3. New device only — user runs `python tools/configure.py` privately. Blank SSID selects standalone direct mode. Reuse existing `secrets.yaml` and `networks.yaml`. For old standalone settings run `python tools/configure.py --add-ota-key` once. Never regenerate keys for OTA.
+4. Set `clock_timezone` in the chosen YAML. HA only — match `weather_entity`. Preserve the existing node name. Validate with `esphome config "$CFG"` and compile with `esphome compile "$CFG"`. Stop on failure.
+5. First install, old single-slot firmware or edition switch — confirm overwrite and port via `python -m serial.tools.list_ports -v`, then `esphome upload "$CFG" --device "$PORT"`. For an OTA-ready clock on the same edition, use `esphome upload "$CFG" --device "$HOST"` instead. Use the verified LAN IP or `crew64.local`. Direct mode — build online, then join **Working Clock** and use `192.168.4.1`. Never enable plaintext fallback.
+6. Keep stable power. Wait at least 65 seconds after reboot. Verify time, controls and **Preview** returning to live time. HA uses ESPHome port 6053 and `api_encryption_key`. Standalone uses `http://HOST/`, user `clock`, `web_password`. Offline, set **Manual date and time** → **Apply manual time**. Leave Open-Meteo off unless requested. Optional HA automations require user-specific mapping in [home-assistant/README.md](home-assistant/README.md).
+7. Report build, transfer and live verification separately. If unreachable, check power, network, address and the original key before considering USB recovery. Never erase flash as a troubleshooting shortcut.

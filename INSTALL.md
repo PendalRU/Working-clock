@@ -1,12 +1,15 @@
-# Build and install Working Clock
+# Manual installation of Working Clock
 
-[Home](README.md) · [Home Assistant](#home-assistant) · [Standalone](#standalone) · [Troubleshooting](#troubleshooting)
+[Home](README.md) · [Short AI guide](INSTALL-AI.md) · [Upgrade from USB only](#upgrading-an-older-clock) · [Wi-Fi updates](#wi-fi-updates) · [Home Assistant](#home-assistant) · [Standalone](#standalone) · [Troubleshooting](#troubleshooting)
+
+Choose **Home Assistant** for dashboard controls and household events, or **Standalone** for a browser interface on the clock. Both support local alarms, weather and encrypted Wi-Fi updates. First installation requires USB.
 
 ## Hardware
 
 - **Waveshare ESP32-S3-RGB-Matrix** with 32 MB octal flash and 16 MB octal PSRAM. The tested board has an ESP32-S3-WROOM-2 N32R16V module and a PCF85063 real-time clock.
 - One **64×64 HUB75E RGB panel**, 1:32 scan, with address line E. The firmware uses the generic driver and standard two-row scanning.
 - A 16-pin HUB75 ribbon cable or the matching direct connector, the panel power cable, a suitable regulated 5 V panel supply sized for the panel's rated current, and a USB data cable.
+- Optional compatible plug-in speaker on SPK for the local alarm.
 - Optional RTC backup battery compatible with the Waveshare board for timekeeping while unplugged.
 
 **Disconnect power before wiring.** Follow the [Waveshare wiring instructions](https://docs.waveshare.com/ESP32-S3-RGB-Matrix/Instructions-For-Use) and your panel's power rating. Match 5 V and GND labels and check the connector orientation. Connect the board to the panel's **IN** connector. Use a dedicated supply for the panel. A computer USB port is for programming the controller and cannot supply the panel's full current.
@@ -65,7 +68,7 @@ The setup script creates two local files.
 
 | File | Purpose |
 |---|---|
-| `secrets.yaml` | Wi-Fi details if supplied, a unique Home Assistant API key, a web password and a separate access point password |
+| `secrets.yaml` | Wi-Fi details if supplied, separate Home Assistant API and standalone OTA keys, a web password and a separate access point password |
 | `networks.yaml` | Network references for the standalone edition, or an empty list for direct mode |
 
 Open `secrets.yaml` locally in a text editor when you need a password. Keep both files and compiled binaries private. Git ignores them. The generator preserves existing files. To switch from direct mode to home Wi-Fi, add `wifi_ssid` and `wifi_password` to your local `secrets.yaml` and replace `[]` in `networks.yaml` with the following lines, then flash again.
@@ -76,6 +79,8 @@ Open `secrets.yaml` locally in a text editor when you need a password. Keep both
 ```
 
 Choose **one** file to flash. In that file change `clock_timezone` from `Etc/UTC` to your IANA time zone, for example `Europe/London` or `America/New_York`. Local time, the weekday and the night schedule all use this setting. The Moon calculation uses UTC. If you have multiple clocks, give each a unique `esphome.name` and use that name instead of `crew64` in the instructions below.
+
+For Home Assistant, set `weather_entity` to a local weather entity before compiling. Keep the four speaker names distinct if you customize them. No weather or speaker setup is required to start using the clock.
 
 ## 3. Flash over USB
 
@@ -101,7 +106,58 @@ esphome config standalone.yaml
 esphome run standalone.yaml --device /dev/ttyACM0 --no-logs
 ```
 
-Wait for the upload to finish, then press **RESET** if necessary. The first startup can show **DEMO** until valid time is available. If you only want a build, use `esphome compile` followed by the chosen YAML filename. Updates also use USB. Both editions omit OTA.
+Wait for the upload to finish, then press **RESET** if necessary. The first startup can show **DEMO** until valid time is available. If you only want a build, use `esphome compile` followed by the chosen YAML filename. After the restart, allow at least 65 seconds for startup verification. Use [Wi-Fi updates](#wi-fi-updates) for future builds of this edition.
+
+## Upgrading an older clock
+
+The first release used one application slot and had no Wi-Fi uploader. **Install this version over USB once** so the board gets a second slot and a rollback-capable bootloader. If you already have this two-slot version, skip to [Wi-Fi updates](#wi-fi-updates).
+
+1. Back up your previous source folder, local settings, current firmware and any device settings you want to restore. Keep your existing node name, time zone and keys. Move local files into your new checkout if needed. Do not copy the old `crew.csv` or old YAML over the new version.
+2. Use the Python environment above and install the pinned requirements. Skip initial configuration when you already have your files.
+3. For an older **Standalone** setup, run the following command. It adds a missing key once and leaves existing credentials in place. The **Home Assistant** edition reuses its API key.
+
+```bash
+python tools/configure.py --add-ota-key
+```
+
+4. Follow [Flash over USB](#3-flash-over-usb). Verify your settings after the reboot. Switching between editions or changing the partition layout also calls for a USB installation.
+
+## Wi-Fi updates
+
+Use the same edition, board name and private settings as the installed clock. Keep a private copy of the previous working build and its source. Wait for any alarm to finish and keep the power stable. The display restarts briefly during an update.
+
+1. Get the new release. For a Git checkout review `git status` and preserve local edits before `git pull --ff-only`. If using a ZIP, extract into a fresh folder, copy your two private YAML files and reapply your substitutions. Check the time zone, weather entity and optional speaker labels.
+2. Activate the virtual environment and run `python -m pip install -r requirements.txt`. Choose **one** section below. Check the clock's address in your router before uploading. Replace `crew64.local` with the verified IP if needed.
+
+**Home Assistant**
+
+```bash
+esphome compile home-assistant.yaml
+esphome upload home-assistant.yaml --device crew64.local
+```
+
+**Standalone on home Wi-Fi**
+
+```bash
+esphome compile standalone.yaml
+esphome upload standalone.yaml --device crew64.local
+```
+
+**Standalone without a router** — compile while your computer still has internet. Then join **Working Clock** on the computer with `access_point_password` and run the upload command.
+
+```bash
+esphome compile standalone.yaml
+# Join the clock's Wi-Fi before the next command.
+esphome upload standalone.yaml --device 192.168.4.1
+```
+
+3. Wait at least 65 seconds after reboot. Open the controls, check the time and your colors, press **Preview** and confirm the clock returns to live time. Uploads are initiated by you. The clock never pulls changes from GitHub by itself.
+
+[ESPHome OTA](https://esphome.io/components/ota/esphome/) authenticates and encrypts the application transfer on TCP 3232. Home Assistant uses `api_encryption_key`. Standalone uses `ota_encryption_key`. Browser firmware uploads are disabled. Keep these keys, backups and binaries private. Do not forward the ports to the internet.
+
+ESPHome requires an experimental ESP-IDF setting for OTA with 32 MB flash on this board. Both configurations include it. Keep a USB data cable available for recovery.
+
+The firmware writes to the other app slot. The bootloader can return to the last working slot if a new OTA build resets before confirming startup. This does not detect every functional problem. If the clock is reachable, you can recompile the last good two-slot version and upload it with the original key. A lost key or an unreachable device may require USB recovery. Avoid erasing settings as a first step.
 
 ## Home Assistant
 
@@ -110,6 +166,8 @@ Wait for the upload to finish, then press **RESET** if necessary. The first star
 3. Open the device and press **Preview**. A 19-second animation plays and the clock returns to live time.
 4. To get the same controls on a dashboard, create a **new empty dashboard** under **Settings → Dashboards**. Open it, select **Edit dashboard → Raw configuration editor** and paste [home-assistant/dashboard.yaml](home-assistant/dashboard.yaml). Replacing the contents of an existing dashboard would overwrite its layout.
 5. The template assumes entity IDs such as `light.segmentcrew_hours`. Compare the IDs with those on your device and replace any mismatches before saving. The dashboard uses built-in cards.
+
+See [dashboard and automation setup](home-assistant/README.md) for optional doorbell, laundry, air readings, music and Cast. Start with the dashboard alone.
 
 The clock can sync from Home Assistant or SNTP. If Home Assistant goes offline, the display keeps running. This edition uses the encrypted native API and has no web control page.
 
@@ -127,6 +185,29 @@ Sign in with username **clock** and the separate `web_password` from your local 
 
 **Setting time offline** — Open **Manual date and time**, enter the current local date and time, then press **Apply manual time**. Check **Clock time** after five seconds. This writes the onboard RTC. If the board later reaches an SNTP server, network time takes over. A compatible backup battery lets the RTC continue while the main power is disconnected.
 
+## Weather and city
+
+Both editions support **Auto**, **Off**, **Clouds only** and **Precipitation only**. Try **Rain (30s)** or **Snow (30s)** to preview an effect without a weather service. The previous mode returns automatically. Enable **Animation** for moving clouds, rain gear and snow scenes.
+
+**Home Assistant** reads the current state and wind and cloud attributes of `weather_entity`. Choose a provider that reports these attributes. Weather on this edition requires an active Home Assistant connection.
+
+**Standalone** has an optional [Open-Meteo](https://open-meteo.com/en/docs) client. It starts disabled. No API key, account or local server is required for personal use.
+
+1. Connect the clock to home Wi-Fi and make sure it shows the correct time.
+2. Open the clock's web page. Leave **Open-Meteo** off while editing. Enter approximate **Weather latitude** and **Weather longitude** in decimal degrees, using a minus sign for south or west. For example, Berlin city center is `52.52`, `13.41`. The initial pair `0, 0` keeps requests disabled.
+3. Set **City weather** to **Auto**, then turn on **Open-Meteo**. Check **Weather data** after about 15 seconds. The clock sends the selected coordinates rounded to two decimal places to Open-Meteo over HTTPS. Turn off **Open-Meteo** or set **City weather** to **Off** to stop new requests.
+4. Current modeled weather refreshes every 15 minutes. A failed request retries after five minutes. Old conditions disappear after 45 minutes. The clock and local alarm keep running offline.
+
+Weather data by [Open-Meteo](https://open-meteo.com/) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The clock maps weather codes and wind into pixel animations. Check the [free API terms](https://open-meteo.com/en/terms) before commercial use.
+
+## Alarm and animations
+
+- With power disconnected, plug a compatible speaker into **SPK** for local audio. Set **Clock volume** low at first. Set **Alarm time** and **Alarm repeat**, then enable **Alarm enabled**. The default is disabled. Options are **Once**, **Every day**, **Weekdays** and **Weekends**. Verify local time and test while awake before relying on the alarm.
+- During an alarm, briefly press **BOOT** to snooze for nine minutes. Hold for one to two seconds and release to stop. Use the equivalent **Tools** buttons from the web page or Home Assistant. Avoid holding BOOT during power-up unless you intend to flash over USB.
+- Home Assistant owners can configure [Google speaker routing](home-assistant/README.md#google-speaker-alarm). The standalone alarm always uses SPK.
+- **Worker style** selects **Classic** or **Lively**. In standalone mode turn **Dance** on or off from the browser. It starts off after reboot. Home Assistant can follow playback with the [music automation](home-assistant/README.md#music-dance). The choreography runs at 100 BPM with no microphone input.
+- **New Year fireworks** runs from 00:00 through 00:09 on January 1, using local time. Enable both the fireworks switch and **Animation**.
+
 ## Adjust the display
 
 | Control | What it does |
@@ -141,6 +222,9 @@ Sign in with username **clock** and the separate `web_password` from your local 
 Changes appear immediately. Allow about a minute for settings to be saved before disconnecting power.
 
 ## Troubleshooting
+
+- **Wi-Fi update fails** — Check that you installed the current two-slot edition by USB, are on the correct network and are using the original key. Test with the IP instead of mDNS. The browser password cannot authorize an upload.
+- **No weather** — Check **City weather**, the source, the clock time and **Weather data**. In direct mode the previews still work. Live standalone conditions require internet.
 
 - **No USB port** — Use a data cable and the USB port. Hold **BOOT** while connecting the cable, release it and try flashing again. Press **RESET** after upload. On Linux check that your user has access to the selected serial port.
 - **DEMO keeps playing** — Check that time is available from the network, Home Assistant or the RTC. In standalone mode set the date and time manually.

@@ -1,0 +1,259 @@
+# Home Assistant only. No local web server or microphone capture.
+esphome:
+  includes:
+    - include/NoticeArt.hpp
+    - include/AirReport.hpp
+
+api:
+  actions:
+    - action: music_gate
+      variables:
+        mode: int
+      then:
+        - lambda: crew::music.receive(mode, millis());
+    - action: doorbell
+      then:
+        - lambda: |-
+            if (id(screen_on).state && id(enable_alerts).state) {
+              id(demo_started) = 0;
+              crew::notices.push(crew::Doorbell, millis());
+            }
+    - action: show_air
+      variables:
+        ppm: int
+        temp10: int
+        humidity: int
+        threshold: int
+      then:
+        - lambda: |-
+            if (id(screen_on).state && id(enable_alerts).state) {
+              id(demo_started) = 0;
+              crew::readings={ppm,temp10,humidity,threshold};
+              crew::notices.push(crew::AirCheck,millis());
+            }
+
+script:
+  - id: read_scene
+    then:
+      - lambda: |-
+          const uint32_t now=millis();
+          auto &s=crew::inputs;
+          const bool connected=api::global_api_server->is_connected_with_state_subscription();
+          crew::music.update(now,connected);
+          s.dance=id(music_dance).state && crew::music.playing;
+          s.alert=crew::notices.tick(now,id(alert_duration).state,
+                                     id(screen_on).state && id(enable_alerts).state);
+          s.alarmTarget=id(alarm_output).active_index().value_or(0) ?
+              id(google_target).active_index().value_or(0)+1 : 0;
+          const char *route=crew::Alarm::destination(crew::wake.phase==crew::Alarm::Ring?crew::wake.route:0);
+          if(id(alarm_route).state!=route) id(alarm_route).publish_state(route);
+          s.online=connected && id(local_conditions).has_state();
+          if (s.online) {
+            s.speed=crew::sky::kmh(id(wind_speed).state,id(wind_unit).state);
+            s.bearing=id(wind_bearing).state;
+            s.cover=crew::sky::cloudCover(id(local_conditions).state,id(cloud_cover).state);
+          }
+
+number:
+  - platform: template
+    name: Alert duration
+    id: alert_duration
+    icon: mdi:timer-outline
+    unit_of_measurement: s
+    min_value: 5
+    max_value: 30
+    step: 1
+    mode: slider
+    optimistic: true
+    restore_value: true
+    initial_value: 12
+
+switch:
+  - platform: template
+    name: Alerts
+    id: enable_alerts
+    icon: mdi:bell-outline
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+  - platform: template
+    name: Show wash start
+    id: wash_start
+    icon: mdi:washing-machine
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+  - platform: template
+    name: Show dryer finish
+    id: dryer_finish
+    icon: mdi:tumble-dryer
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+  - platform: template
+    name: Show open door
+    id: door_alert
+    icon: mdi:door-open
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+
+  - platform: template
+    name: Music dance
+    id: music_dance
+    icon: mdi:music
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+
+select:
+  - platform: template
+    name: Alarm output
+    id: alarm_output
+    options: ['Clock speaker', 'Google speaker']
+    initial_option: 'Clock speaker'
+    optimistic: true
+    restore_value: true
+    entity_category: config
+    icon: mdi:volume-source
+
+  - platform: template
+    name: Google speaker
+    id: google_target
+    options: ['${speaker_1}', '${speaker_2}', '${speaker_3}', '${speaker_4}']
+    initial_option: '${speaker_1}'
+    optimistic: true
+    restore_value: true
+    entity_category: config
+    icon: mdi:cast-audio
+
+button:
+  - platform: template
+    name: Air out
+    icon: mdi:window-open-variant
+    on_press:
+      then:
+        - lambda: |-
+            if (id(screen_on).state && id(enable_alerts).state) {
+              id(demo_started) = 0;
+              crew::notices.push(crew::AirOut, millis());
+            }
+  - platform: template
+    name: Air OK
+    icon: mdi:check-circle-outline
+    on_press:
+      then:
+        - lambda: |-
+            if (id(screen_on).state && id(enable_alerts).state) {
+              id(demo_started) = 0;
+              crew::notices.push(crew::AirOK, millis());
+            }
+  - platform: template
+    name: Wash done
+    icon: mdi:washing-machine
+    on_press:
+      then:
+        - lambda: |-
+            if (id(screen_on).state && id(enable_alerts).state) {
+              id(demo_started) = 0;
+              crew::notices.push(crew::WashDone, millis());
+            }
+  - platform: template
+    name: Welcome home
+    icon: mdi:home-heart
+    on_press:
+      then:
+        - lambda: |-
+            if (id(screen_on).state && id(enable_alerts).state) {
+              id(demo_started) = 0;
+              crew::notices.push(crew::Welcome, millis());
+            }
+  - platform: template
+    name: Washing
+    icon: mdi:washing-machine
+    on_press:
+      then:
+        - lambda: |-
+            if (id(screen_on).state && id(enable_alerts).state) {
+              id(demo_started) = 0;
+              crew::notices.push(crew::Washing, millis());
+            }
+  - platform: template
+    name: Dryer done
+    icon: mdi:tumble-dryer
+    on_press:
+      then:
+        - lambda: |-
+            if (id(screen_on).state && id(enable_alerts).state) {
+              id(demo_started) = 0;
+              crew::notices.push(crew::DryerDone, millis());
+            }
+  - platform: template
+    name: Door open
+    icon: mdi:door-open
+    on_press:
+      then:
+        - lambda: |-
+            if (id(screen_on).state && id(enable_alerts).state) {
+              id(demo_started) = 0;
+              crew::notices.push(crew::DoorOpen, millis());
+            }
+  - platform: template
+    name: Dismiss alerts
+    icon: mdi:bell-remove-outline
+    on_press:
+      then:
+        - lambda: crew::notices.clear();
+  - platform: template
+    name: Clear air alerts
+    icon: mdi:weather-windy
+    on_press:
+      then:
+        - lambda: crew::notices.clearAir(millis());
+
+text_sensor:
+  - platform: template
+    id: alarm_route
+    name: Alarm route
+    icon: mdi:cast-audio
+    entity_category: diagnostic
+    update_interval: never
+  - platform: homeassistant
+    id: wind_unit
+    entity_id: ${weather_entity}
+    attribute: wind_speed_unit
+    internal: true
+  - platform: template
+    id: weather_data
+    name: Weather data
+    entity_category: diagnostic
+    icon: mdi:weather-windy
+    update_interval: 5s
+    lambda: |-
+      if (!api::global_api_server->is_connected_with_state_subscription() ||
+          !id(local_conditions).has_state()) return {};
+      char data[110];
+      snprintf(data,sizeof(data),"%s / clouds %.0f%% / %.1f %s / %.0f°",
+          id(local_conditions).state.c_str(), id(cloud_cover).state, id(wind_speed).state,
+          id(wind_unit).state.c_str(), id(wind_bearing).state);
+      if (id(weather_data).state == data) return {};
+      return std::string(data);
+  - platform: homeassistant
+    id: local_conditions
+    entity_id: ${weather_entity}
+    internal: true
+    on_value:
+      then:
+        - lambda: crew::weatherFeed.receive(id(local_conditions).state);
+
+sensor:
+  - platform: homeassistant
+    id: wind_speed
+    entity_id: ${weather_entity}
+    attribute: wind_speed
+    internal: true
+  - platform: homeassistant
+    id: wind_bearing
+    entity_id: ${weather_entity}
+    attribute: wind_bearing
+    internal: true
+  - platform: homeassistant
+    id: cloud_cover
+    entity_id: ${weather_entity}
+    attribute: cloud_coverage
+    internal: true

@@ -97,6 +97,26 @@ views:
       features_position: inline
       features:
       - type: select-options
+    - type: tile
+      entity: select.segmentcrew_worker_style
+      name: Worker style
+      icon: mdi:account-hard-hat
+      grid_options:
+        columns: 12
+      hide_state: true
+      features_position: inline
+      features:
+      - type: select-options
+    - type: tile
+      entity: select.segmentcrew_city_weather
+      name: City weather
+      icon: mdi:weather-snowy-rainy
+      grid_options:
+        columns: 12
+      hide_state: true
+      features_position: inline
+      features:
+      - type: select-options
   - type: grid
     cards:
     - type: heading
@@ -207,3 +227,430 @@ views:
       - entity: time.segmentcrew_night_end
         name: Ends at
         icon: mdi:weather-sunset-up
+  - type: grid
+    cards:
+    - type: heading
+      heading: Alerts
+      icon: mdi:bell-outline
+    - type: tile
+      entity: switch.segmentcrew_alerts
+      name: Show alerts
+      icon: mdi:bell
+      grid_options:
+        columns: 6
+      color: teal
+      tap_action:
+        action: toggle
+      icon_tap_action:
+        action: toggle
+    - type: tile
+      entity: button.segmentcrew_dismiss_alerts
+      name: Dismiss all
+      icon: mdi:bell-cancel-outline
+      grid_options:
+        columns: 6
+      hide_state: true
+      tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.segmentcrew_dismiss_alerts
+      icon_tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.segmentcrew_dismiss_alerts
+    - type: tile
+      entity: sensor.segmentcrew_now_showing
+      name: Now showing
+      icon: mdi:monitor
+      grid_options:
+        columns: 12
+    - type: tile
+      entity: number.segmentcrew_alert_duration
+      name: Alert duration
+      icon: mdi:timer-outline
+      grid_options:
+        columns: 12
+      features:
+      - type: numeric-input
+    - type: heading
+      heading: Optional alerts
+      icon: mdi:bell-plus-outline
+    - type: tile
+      entity: switch.segmentcrew_show_wash_start
+      name: Wash started
+      icon: mdi:washing-machine
+      grid_options:
+        columns: 6
+      color: cyan
+      tap_action:
+        action: toggle
+      icon_tap_action:
+        action: toggle
+    - type: tile
+      entity: switch.segmentcrew_show_dryer_finish
+      name: Dryer done
+      icon: mdi:tumble-dryer
+      grid_options:
+        columns: 6
+      color: amber
+      tap_action:
+        action: toggle
+      icon_tap_action:
+        action: toggle
+    - type: tile
+      entity: switch.segmentcrew_show_open_door
+      name: Door left open
+      icon: mdi:door-open
+      grid_options:
+        columns: 12
+      color: orange
+      tap_action:
+        action: toggle
+      icon_tap_action:
+        action: toggle
+  - type: grid
+    cards:
+    - type: heading
+      heading: Preview alerts
+      icon: mdi:play-circle-outline
+    - type: markdown
+      text_only: true
+      grid_options:
+        columns: 12
+      content: Previews play only on the LED matrix. Speakers stay silent.
+    - type: tile
+      entity: button.segmentcrew_air_out
+      name: Air out
+      icon: mdi:window-open-variant
+      grid_options:
+        columns: 6
+      hide_state: true
+      tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.segmentcrew_air_out
+      icon_tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.segmentcrew_air_out
+    - type: tile
+      entity: button.segmentcrew_air_ok
+      name: Air OK
+      icon: mdi:leaf
+      grid_options:
+        columns: 6
+      hide_state: true
+      tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.segmentcrew_air_ok
+      icon_tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.segmentcrew_air_ok
+    - type: tile
+      entity: button.segmentcrew_washing
+      name: Washing
+      icon: mdi:washing-machine
+      grid_options:
+        columns: 6
+      hide_state: true
+      tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.segmentcrew_washing
+      icon_tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.segmentcrew_washing
+    - type: tile
+      entity: button.segmentcrew_wash_done
+      name: Wash done
+      icon: mdi:check-circle-outline
+      grid_options:
+        columns: 6
+      hide_state: true
+      tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.segmentcrew_wash_done
+      icon_tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.segmentcrew_wash_done
+    - type: tile
+      entity: button.segmentcrew_dryer_done
+      name: Dryer done
+      icon: mdi:tumble-dryer
+      grid_options:
+        columns: 6
+      hide_state: true
+      tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.segmentcrew_dryer_done
+      icon_tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.segmentcrew_dryer_done
+    - type: tile
+      entity: button.segmentcrew_door_open
+      name: Door open
+      icon: mdi:door-open
+      grid_options:
+        columns: 6
+      hide_state: true
+      tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.segmentcrew_door_open
+      icon_tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.segmentcrew_door_open
+    - type: tile
+      entity: button.segmentcrew_welcome_home
+      name: Welcome home
+      icon: mdi:home-heart
+      grid_options:
+        columns: 6
+      hide_state: true
+      tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.segmentcrew_welcome_home
+      icon_tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.segmentcrew_welcome_home
+    - type: button
+      name: Doorbell
+      icon: mdi:doorbell
+      show_state: false
+      grid_options:
+        columns: 6
+        rows: 2
+      tap_action:
+        action: perform-action
+        perform_action: esphome.crew64_doorbell
+      hold_action:
+        action: none
+    - type: button
+      name: Air Check
+      icon: mdi:weather-windy
+      show_state: false
+      grid_options:
+        columns: 6
+        rows: 2
+      tap_action:
+        action: perform-action
+        perform_action: script.working_clock_air_check
+      hold_action:
+        action: none
+      visibility:
+      - condition: state
+        entity: script.working_clock_air_check
+        state:
+        - 'on'
+        - 'off'
+    - type: button
+      name: Clear air alerts
+      icon: mdi:weather-windy-variant
+      show_state: false
+      grid_options:
+        columns: 6
+        rows: 2
+      tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.segmentcrew_clear_air_alerts
+      hold_action:
+        action: none
+  - type: grid
+    cards:
+    - type: heading
+      heading: Alarm
+      icon: mdi:alarm
+    - type: tile
+      entity: switch.segmentcrew_alarm_enabled
+      name: Alarm enabled
+      icon: mdi:alarm-check
+      grid_options:
+        columns: 6
+      color: teal
+      tap_action:
+        action: toggle
+      icon_tap_action:
+        action: toggle
+    - type: tile
+      entity: sensor.segmentcrew_alarm_state
+      name: Status
+      icon: mdi:alarm-bell
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: button.segmentcrew_tools_stop_alarm
+      name: Stop alarm
+      icon: mdi:alarm-off
+      grid_options:
+        columns: 6
+      hide_state: true
+      tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.segmentcrew_tools_stop_alarm
+      icon_tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.segmentcrew_tools_stop_alarm
+    - type: tile
+      entity: button.segmentcrew_tools_snooze_9_min
+      name: Snooze 9 min
+      icon: mdi:alarm-snooze
+      grid_options:
+        columns: 6
+      hide_state: true
+      tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.segmentcrew_tools_snooze_9_min
+      icon_tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.segmentcrew_tools_snooze_9_min
+    - type: entities
+      show_header_toggle: false
+      grid_options:
+        columns: 12
+      entities:
+      - entity: time.segmentcrew_alarm_time
+        name: Alarm time
+        icon: mdi:clock-outline
+    - type: tile
+      entity: select.segmentcrew_alarm_repeat
+      name: Alarm repeat
+      icon: mdi:calendar-repeat
+      grid_options:
+        columns: 12
+      hide_state: true
+      features_position: inline
+      features:
+      - type: select-options
+    - type: tile
+      entity: select.segmentcrew_alarm_output
+      name: Alarm output
+      icon: mdi:speaker
+      grid_options:
+        columns: 12
+      hide_state: true
+      features_position: inline
+      features:
+      - type: select-options
+    - type: tile
+      entity: select.segmentcrew_google_speaker
+      name: Google speaker
+      icon: mdi:cast-audio
+      grid_options:
+        columns: 12
+      hide_state: true
+      features_position: inline
+      visibility:
+      - condition: state
+        entity: select.segmentcrew_alarm_output
+        state: Google speaker
+      features:
+      - type: select-options
+    - type: markdown
+      text_only: true
+      grid_options:
+        columns: 12
+      content: Set up the optional Cast automation and map this speaker before selecting Google speaker. The alarm uses the
+        current speaker volume.
+      visibility:
+      - condition: state
+        entity: select.segmentcrew_alarm_output
+        state: Google speaker
+    - type: tile
+      entity: number.segmentcrew_clock_volume
+      name: Clock volume
+      icon: mdi:volume-high
+      grid_options:
+        columns: 12
+      visibility:
+      - condition: state
+        entity: select.segmentcrew_alarm_output
+        state: Clock speaker
+      features:
+      - type: numeric-input
+    - type: markdown
+      text_only: true
+      grid_options:
+        columns: 12
+      content: Clock speaker requires a speaker connected to SPK.
+      visibility:
+      - condition: state
+        entity: select.segmentcrew_alarm_output
+        state: Clock speaker
+    - type: markdown
+      text_only: true
+      grid_options:
+        columns: 12
+      content: On the clock, tap BOOT to snooze. Hold for 1 second and release to stop.
+  - type: grid
+    cards:
+    - type: heading
+      heading: Music and celebrations
+      icon: mdi:music
+    - type: tile
+      entity: switch.segmentcrew_music_dance
+      name: Music dance
+      icon: mdi:music-note
+      grid_options:
+        columns: 12
+      color: purple
+      tap_action:
+        action: toggle
+      icon_tap_action:
+        action: toggle
+    - type: markdown
+      text_only: true
+      grid_options:
+        columns: 12
+      content: With the optional music automation, playback starts a steady 100 BPM dance.
+    - type: tile
+      entity: switch.segmentcrew_new_year_fireworks
+      name: New Year fireworks
+      icon: mdi:firework
+      grid_options:
+        columns: 12
+      color: amber
+      tap_action:
+        action: toggle
+      icon_tap_action:
+        action: toggle
+    - type: markdown
+      text_only: true
+      grid_options:
+        columns: 12
+      content: New Year fireworks run from 00:00 to 00:10 on January 1.

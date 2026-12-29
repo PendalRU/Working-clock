@@ -1,9 +1,16 @@
 substitutions:
   clock_timezone: "Etc/UTC"  # Set your IANA time zone before compiling.
   brightness_mode: slider
+  weather_entity: weather.forecast_home
+  # Change the display labels freely. The automation uses stable slot names.
+  speaker_1: "Speaker 1"
+  speaker_2: "Speaker 2"
+  speaker_3: "Speaker 3"
+  speaker_4: "Speaker 4"
 
 packages:
   clock: !include common/clock.yaml
+  integration: !include common/ha.yaml
 
 esphome:
   name: crew64
@@ -11,6 +18,13 @@ esphome:
 wifi:
   ssid: !secret wifi_ssid
   password: !secret wifi_password
+
+# Require the API Noise key for encrypted application updates.
+ota:
+  - platform: esphome
+    port: 3232
+    encryption: {}
+    allow_partition_access: false
 
 api:
   encryption:
