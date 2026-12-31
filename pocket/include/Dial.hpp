@@ -185,6 +185,17 @@ inline constexpr int danceHome[]={26,56,103,133};
 inline int gate(int side){return side<0?-23:182;}
 inline int gateSide(int x){return x<80?-1:1;}
 inline int walkFrames(int x,int target){return (abs(target-x)*4+4)/5;}
+// On the 09:59 relay a carrier can leave the leftmost ladder as late as
+// frame 419. A walk to the far gate needs another 121 frames at 25 px/s.
+inline constexpr int walkEndMs(int current,bool lively){
+  return lively&&current==10*60?12250:11000;
+}
+struct Leg {
+  int8_t side;
+  bool drop;
+  uint8_t wait;
+};
+inline constexpr int maxWait=20, recovery=34;
 struct Play {
   const models::Tape *tape=nullptr;
   const uint8_t *data=nullptr;
@@ -210,29 +221,46 @@ struct Play {
       for(int k=code==22?1:0;k<4;k++)masks[k]=*data++;
     }else masks[pos]=*data++;
   }
-  // Street legs are computed by distance. Reserve 34 extra frames for
-  // a stumble just as in quad128/stumble.py. No lost time on the ladder.
-  void street(Panel &p,const models::Walk &w,int layer,int direction,uint32_t h)const{
+  // Every recorded worker has two distinct walk indices, even when
+  // several workers in a relay share the same helmet. Never re-roll a
+  // gate between layers, on the minute boundary or after a skipped frame.
+  Leg leg(int id,bool lively)const{
+    const auto &w=tape->walks[id];
+    uint32_t h=route+uint32_t(id)*0x9e3779b9u;
+    h^=h>>16;h*=0x85ebca6bu;h^=h>>13;h*=0xc2b2ae35u;h^=h>>16;
+    int direction=lively&&route?((h>>31)?1:-1):int(w.side);
+    if(id==stumble)direction=dx+w.x>=80?-1:1;
+    const int path=direction>0?159-dx-w.x:dx+w.x;
+    const bool drop=id==stumble || (!noOtherDrops&&lively&&route&&w.radius&&path>=66&&h%20==0&&
+        (w.out?520-w.frame:w.frame+60)>(path+22)*4/5+35);
+    return {int8_t(direction),drop,0};
+  }
+  // Dance and break assignments reserve their own walks to the store.
+  int firstWalk(const models::Walk &w)const{
+    const int x=dx+w.x;
+    return w.frame-walkFrames(0,std::max(x,159-x)+23)-(w.radius?recovery:0)-(route?maxWait:0);
+  }
+  void street(Panel &p,const models::Walk &w,int layer,Leg leg)const{
     int steps=(frame-w.frame)*(w.out?1:-1);
     if(steps<=0)return;
+    const int direction=leg.side;
     const int base=dx+w.x;
     const int path=direction>0?159-base:base;
     const int radius=abs(w.radius);
     const int side=w.radius<0?-1:1;
     const int hue=(full?w.tint:digit>=2)*20;
     const int pause=path*2/5;
-    const bool drop=stumble>=0 && &w==tape->walks+stumble ? true :
-      !noOtherDrops&&p.style.lively&&route&&radius&&path>=66&&h%20==0&&
-      (w.out?520-w.frame:w.frame+60)>(path+22)*4/5+35;
+    const bool waiting=steps<=leg.wait;
+    steps=std::max(0,steps-int(leg.wait));
     int age=-1;
-    if(drop && steps>=pause){
-      if(steps<pause+34)age=w.out?steps-pause:33-(steps-pause);
-      steps=std::max(pause,steps-34);
+    if(leg.drop && steps>=pause){
+      if(steps<pause+recovery)age=w.out?steps-pause:recovery-1-(steps-pause);
+      steps=std::max(pause,steps-recovery);
     }
     const int x=base+direction*((steps*5+2)/4);
     if(x<-22||x>181)return;
     const int face=w.out?direction:-direction;
-    const int hat=hatMap[int(w.hat)],phase=stride(x,face,hat,p.style.lively);
+    const int hat=hatMap[int(w.hat)],phase=waiting?24:stride(x,face,hat,p.style.lively);
     if(age<0){
       if(layer==1 && radius)bar(p,x+side*(radius==9?6:7),107,-side*(21+int(2*sinf(phase*.523599f))),hue,radius);
       if(layer==2)person(p,x,115,face,hat,phase,0,radius?(12+side*3)*10+6:0);
@@ -255,7 +283,7 @@ struct Play {
       if(age<14)for(int a:{-1,1})for(int i=0;i<3;i++)p.dot(x+a*(i+4),y+2-i,0xffc54f);
     }
   }
-  void paint(Panel &p,int layer) const{
+  void paint(Panel &p,int layer,const Leg *legs=nullptr) const{
     const uint8_t *q=data+3;
     if(layer==0)for(int i=0;i<data[0];++i)rail(p,dx+q[2*i]-44,q[2*i+1]);
     q+=data[0]*2;
@@ -273,21 +301,15 @@ struct Play {
     }
     if(!layer)return;
     for(auto w=tape->walks;w->side;w++){
-      uint32_t h=route+uint32_t(w-tape->walks)*0x9e3779b9u;
-      h^=h>>16;h*=0x85ebca6bu;h^=h>>13;
-      int direction=w->side;
-      // Preserve scripted multi-person transfers. A solo street leg can use
-      // either gate, with independent choices on the way in and out.
-      if(p.style.lively&&route&&!full&&tape->walks[2].side==0&&(h&0x80000000u))direction=-direction;
       int id=int(w-tape->walks);
+      auto trip=legs?legs[id]:leg(id,p.style.lively);
       if(cast&(1u<<(id/2))){
         if(!w->radius)continue;
         int gateX=dx+w->x;
-        direction=w->out?gateSide(gateX):gateSide(danceHome[hatMap[int(w->hat)]]);
-        h=1; // Reserve the entire supply trip, no double-booked stumbles.
+        int side=w->out?gateSide(gateX):gateSide(danceHome[hatMap[int(w->hat)]]);
+        trip={int8_t(side),false,0};
       }
-      if(id==stumble)direction=dx+w->x>=80?-1:1;
-      street(p,*w,layer,direction,h);
+      street(p,*w,layer,trip);
     }
   }
 };
@@ -327,8 +349,54 @@ struct Work {
       }
     }
   }
+  // Four single digits need at most 4 x 4 actors. The largest relay has
+  // eleven. Keep the two walks per person in a compact, frame-local table.
+  struct Streets {
+    Leg legs[32];
+    uint8_t begin[4];
+  };
+  void streets(Streets &result,bool lively)const{
+    // At 25 px/s each 50 ms frame covers five quarter pixels. Sort the
+    // gate crossings in those units, separately per gate and direction.
+    // Spread matching tracks by 10 px. Bring an arrival forward or let a
+    // worker pause at the ladder foot before leaving. The lift, relay and
+    // pace never move, and even a stumble must fit within the time budget.
+    struct Crossing {int16_t at;uint8_t index,budget;};
+    Crossing order[32];
+    int n=0,used=0;
+    for(int k=0;k<count;++k){
+      const auto &part=parts[k];
+      result.begin[k]=uint8_t(used);
+      const auto &tape=*part.tape;
+      for(int id=0;tape.walks[id].side;++id){
+        const auto &w=tape.walks[id];
+        auto &leg=result.legs[used++];
+        leg=part.leg(id,lively);
+        if(!lively||!part.route||part.stumble>=0)continue;
+        const int distance=std::abs(gate(leg.side)-part.dx-w.x);
+        const int pause=leg.drop?recovery:0;
+        const int finish=&tape==models::clips+23?walkEndMs(600,true)/50+300:520;
+        const int room=(w.out?finish-1-w.frame:w.frame+59)-(distance*4+4)/5-pause;
+        const int lane=2*w.out+(leg.side>0);
+        const int time=lane*4096+5*((w.out?w.frame:-w.frame)+pause)+4*distance;
+        int j=n++;
+        while(j>0&&order[j-1].at>time){order[j]=order[j-1];--j;}
+        order[j]={int16_t(time),uint8_t(used-1),uint8_t(std::clamp(room,0,maxWait))};
+      }
+    }
+    int next=-32768;
+    for(int i=0;i<n;++i){
+      const auto &entry=order[i];
+      const int wait=std::clamp((next-entry.at+4)/5,0,int(entry.budget));
+      result.legs[entry.index].wait=uint8_t(wait);
+      next=entry.at+wait*5+40;
+    }
+  }
   void paint(Panel &p)const {
-    for(int pass=0;pass<3;++pass)for(int i=0;i<count;i++)parts[i].paint(p,pass);
+    Streets routes;
+    streets(routes,p.style.lively);
+    for(int pass=0;pass<3;++pass)for(int i=0;i<count;i++)
+      parts[i].paint(p,pass,routes.legs+routes.begin[i]);
   }
 };
 }

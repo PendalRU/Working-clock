@@ -1,6 +1,10 @@
 #pragma once
 #include "Panel.hpp"
 #include "PanoramaData.hpp"
+#include "CloudDeck.hpp"
+#if defined(CONFIG_IDF_TARGET_ESP32) || defined(POCKET_TEST_FAST)
+#include <type_traits>
+#endif
 
 // The central 128 columns use the original quad128 art at native resolution.
 // Viewport (x+16, y-8) leaves room for two extra buildings on either side.
@@ -34,13 +38,13 @@ struct Position {
   }
 };
 
-inline void orb(Panel &p,Position pos,bool solar,float phase){
+inline void orb(Panel &p,Position pos,bool solar,float phase,float veil=0){
   const int cx=pos.x,cy=pos.y;
   const float dx=solar ? 0.f : sinf(tau*phase),dz=solar ? 0.f : cosf(tau*phase);
   if(solar){
-    halo(p,cx,cy,33,0xffa034,.62f);
-    halo(p,cx,cy,17,0xffce40,.8f);
-  }else halo(p,cx,cy,18,0x5eacff,.17f+.23f*(1-dz));
+    halo(p,cx,cy,33,0xffa034,.62f*(1-.89f*veil));
+    halo(p,cx,cy,17,0xffce40,.8f*(1-.77f*veil));
+  }else halo(p,cx,cy,18,0x5eacff,(.17f+.23f*(1-dz))*(1-.6f*veil));
   for(int v=-8;v<=8;++v)for(int u=-8;u<=8;++u){
     int r=u*u+v*v;
     if(r>(solar ? 64 : 58))continue;
@@ -56,7 +60,8 @@ inline void orb(Panel &p,Position pos,bool solar,float phase){
       uint32_t dark=Panel::blend(0x2e477d,0x151e3d,r/76.f+.35f*crater);
       c=Panel::blend(dark,light,.5f+1.1f*(dx*u-dz*sqrtf(58.5225f-r)));
     }
-    p.dot(cx+u,cy+v,c);
+    if(solar)c=Panel::blend(c,0xffe6a3,.60f*veil);
+    p.tint(cx+u,cy+v,c,1-.18f*veil);
   }
 }
 
@@ -69,7 +74,7 @@ struct Air {
   bool ready=false;
   void advance(uint32_t now,float kmh,float bearing,float amount){
     const float target=std::clamp(.10f*cityWind(kmh,bearing),-6.f,6.f);
-    if(!ready){last=now;speed=target;cover=amount;ready=true;}
+    if(!ready||!now){last=now;speed=target;cover=amount;ready=true;}
     float dt=std::min(.25f,(now-last)*.001f);
     last=now;
     speed+=(target-speed)*dt*.9f;
@@ -81,13 +86,13 @@ struct Air {
       if(offset[k]<0)offset[k]+=224;
     }
   }
-  void render(Panel &p,float day,float warm) const {
+  void render(Panel &p,float day,float warm,float weight=1) const {
     constexpr int start[][2]={{27,50},{93,64},{-30,66},{61,52},{131,31},
                               {57,26},{18,64},{109,47},{48,70},{161,71}};
     const uint32_t rim=mix(shades[10],day,warm);
     for(int k=0;k<10;++k){
       const int y=start[k][1];
-      const float strength=unit(cover*10-k)*(y>57?.51f:.32f);
+      const float strength=unit(cover*10-k)*(y>57?.51f:.32f)*weight;
       if(strength<.001f)continue;
       int x=start[k][0]+int(offset[k]);
       if(x>=166)x-=224;
@@ -135,7 +140,25 @@ template<class Surface> inline void foliage(Surface &p,uint32_t ms,int season,fl
 }
 
 template<class Surface> inline void district(Surface &p,uint32_t ms,float day,int month,float wind){
+#if defined(CONFIG_IDF_TARGET_ESP32) || defined(POCKET_TEST_FAST)
+  // The opaque Pocket background uses the same palette for every row.
+  // Leave the displaced district and translucent layers on the dot path.
+  uint16_t rgb565[sizeof(colours)/sizeof(colours[0])];
+  if constexpr(std::is_same_v<Surface,Panel>){
+    if(p.opacity>=1.f)for(unsigned i=1;i<sizeof(rgb565)/sizeof(rgb565[0]);++i)
+      rgb565[i]=Panel::pack(Panel::blend(colours[i].night,colours[i].day,day));
+  }
+#endif
   auto paint=[&](const uint8_t *src,int begin,int length){
+#if defined(CONFIG_IDF_TARGET_ESP32) || defined(POCKET_TEST_FAST)
+    if constexpr(std::is_same_v<Surface,Panel>){
+      if(p.opacity>=1.f){
+        auto *dst=p.pixels+begin;
+        for(int x=0;x<length;++x)if(src[x])dst[x]=rgb565[src[x]];
+        return;
+      }
+    }
+#endif
     for(int x=0;x<length;++x)if(src[x]){
       Pair c=colours[src[x]];
       p.dot((begin+x)%160,(begin+x)/160,Panel::blend(c.night,c.day,day));
@@ -166,19 +189,31 @@ template<class Surface> inline void district(Surface &p,uint32_t ms,float day,in
 namespace pixel {
 inline void cityscape(Panel &p,uint32_t ms,float sunAlt,float sunAz,float moonAlt,float moonAz,
                       float phase,bool clouds,float windKmh,float windBearing,float coverPct,
-                      int month,float sunPeak=45.f,float moonPeak=45.f,float darkSky=0.f){
+                      int month,float sunPeak=45.f,float moonPeak=45.f,float darkSky=0.f,
+                      bool storm=false,ExtraSky header={}){
   using namespace panorama;
+  static Air air;
+  static cloud::Thunder thunder;
+  storm=storm&&clouds;
+  air.advance(ms,windKmh,windBearing,unit(coverPct*.01f));
+  const float deck=clouds?ease((air.cover-.39f)/.56f):0.f;
+  const float veil=storm?std::max(.94f,deck):deck;
   const float day=ease((sunAlt+8)/22);
   const float warm=ease(1-fabsf(sunAlt-1)/8);
   // On the dim LED wall a night gradient can collapse into bright bands.
   // Flatten just the background before compositing stars, clouds and buildings.
   const float flatten=darkSky*(1-day)*(1-warm);
-  for(int y=0;y<120;++y){
-    auto *row=p.pixels+y*160;
-    const auto color=Panel::blend(mix(sky[y],day,warm),0x101a30,flatten);
-    std::fill(row,row+160,Panel::pack(color));
+  auto top=Panel::blend(0x0b1020,0x354151,day);
+  auto low=Panel::blend(0x28364e,0x939fa7,day);
+  low=Panel::blend(low,0xcb8d7a,warm*.74f);
+  for(int y=-header.rows;y<120;++y){
+    auto color=Panel::blend(mix(sky[std::max(0,y)],day,warm),0x101a30,flatten);
+    auto grey=Panel::blend(top,low,ease((y+8)*.0095f)*(1-.68f*flatten));
+    color=Panel::blend(color,storm?Panel::blend(grey,0x13182d,.34f):grey,veil);
+    if(y<0)std::fill_n(header.pixels+(header.rows+y)*header.width,header.width,color);
+    else std::fill_n(p.pixels+y*160,160,Panel::pack(color));
   }
-  const float starlight=(1-day)*(1-warm);
+  const float starlight=(1-day)*(1-warm)*(1-veil);
   if(starlight>.001f)for(auto &s:stars){
     float k=(.54f+.23f*cosf((ms%3926991)*.0016f+s[0]-16))*starlight;
     p.tint(s[0],s[1],0x9cc5f5,k);
@@ -186,11 +221,13 @@ inline void cityscape(Panel &p,uint32_t ms,float sunAlt,float sunAz,float moonAl
   const Position sun(sunAlt,sunAz,sunPeak),moon(moonAlt,moonAz,moonPeak);
   if(p.style.celestial&&moon.visible&&phase>=0&&phase<=1&&
      (!sun.visible||std::abs(sun.x-moon.x)>=16||std::abs(sun.y-moon.y)>=16))
-    orb(p,moon,false,phase);
-  if(p.style.celestial&&sun.visible)orb(p,sun,true,0);
-  static Air air;
-  air.advance(ms,windKmh,windBearing,unit(coverPct*.01f));
-  if(clouds)air.render(p,day,warm);
+    orb(p,moon,false,phase,veil);
+  if(p.style.celestial&&sun.visible)orb(p,sun,true,0,veil);
+  if(clouds){
+    air.render(p,day,warm,1-veil);
+    cloud::paint(p,header,air.offset,veil,day,warm,storm);
+    if(storm&&ms)thunder.render(p,ms,air.offset,halo<Panel>);
+  }
   if(p.style.city)district(p,ms,day,p.style.season?month:7,air.speed);
 }
 } // namespace pixel

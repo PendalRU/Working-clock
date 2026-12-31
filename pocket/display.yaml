@@ -108,6 +108,12 @@ button:
       - lambda: pixel::device.tryPreview();
 text_sensor:
   - platform: template
+    name: Display timing
+    entity_category: diagnostic
+    disabled_by_default: true
+    update_interval: 10s
+    lambda: return pixel::device.timing();
+  - platform: template
     name: Now showing
     id: showing
     update_interval: never

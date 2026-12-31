@@ -17,6 +17,7 @@ esphome:
     - pocket/include/MotionData.hpp
     - pocket/include/Dial.hpp
     - pocket/include/PanoramaData.hpp
+    - pocket/include/CloudDeck.hpp
     - pocket/include/Panorama.hpp
     - pocket/include/VisitorArt.hpp
     - pocket/include/Nyan.hpp

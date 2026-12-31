@@ -8,6 +8,6 @@ trap 'rm -f -- "$work/test" "$work/OpenMeteo.hpp"; rmdir -- "$work"' EXIT
 # Resolve Forecast.hpp from this target, including in the standalone test.
 cp ../include/OpenMeteo.hpp "$work/"
 for test in tests/*.cpp; do
-  "${CXX:-g++}" -std=c++17 -O2 -Wall -Wextra -Werror -Iinclude -I"$work" "$test" -o "$work/test"
+  "${CXX:-g++}" -std=c++17 -O2 -DPOCKET_TEST_FAST -Wall -Wextra -Werror -Iinclude -I"$work" "$test" -o "$work/test"
   "$work/test"
 done

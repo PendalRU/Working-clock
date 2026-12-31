@@ -151,9 +151,10 @@ struct Face {
     style.wind=gust?48:(std::isfinite(i.wind)?i.wind:0);
     style.windDir=gust?90:i.bearing;
     const auto ms=i.animate||testing||v.demo?i.now:0u;
+    bool storm=!testing&&(i.weather==crew::Weather::Lightning||i.weather==crew::Weather::DryStorm);
     pixel::cityscape(p,ms,sun.altitude,sun.azimuth,moon.altitude,moon.azimuth,phase,
-      i.clouds&&(!testing||skyDemo),style.wind,style.windDir,i.cover,month,sun.peak,moon.peak,i.darkSky);
-    std::fill_n(sky,extra*width,p.at(0,0));
+      i.clouds&&(!testing||skyDemo),style.wind,style.windDir,i.cover,month,sun.peak,moon.peak,i.darkSky,
+      storm,{sky,left,width,extra});
     curb(p,clockMs,v.showSeconds);
     if(!testing)pixel::weatherFx(p,ms,condition(i.weather),style.wind,style.windDir,
                                 {sky,left,width,extra});
@@ -222,7 +223,7 @@ struct Face {
       // stumbles after the minute rolls over, on the return trip.
       work.plan(out?1260:1261,out?1261:1262,dt,3);
       work.forceDrop(out);
-    }else if((playing||demo)&&dt<11000){
+    }else if((playing||demo)&&dt<pixel::dial::walkEndMs(current,v.lively)){
       int b=dt<0?current:(current+1439)%1440;
       int a=(b+1)%1440;
       if(!demo&&i.neighbour.hour>=0&&i.neighbour.hour*60+i.neighbour.minute!=(dt<0?a:b))

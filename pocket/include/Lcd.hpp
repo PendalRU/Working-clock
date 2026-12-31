@@ -1,4 +1,5 @@
 #pragma once
+#include "Raster.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -20,9 +21,20 @@ class Lcd {
   static constexpr auto timer = LEDC_TIMER_0;
   spi_device_handle_t dev_ = nullptr;
   int level_ = 0;
-  // Four physical rows fit into one DMA descriptor. Reuse this memory for
-  // larger windows in batches, without changing the caller's RGB565 data.
-  alignas(4) uint16_t wire_[width * 4];
+  // One descriptor per block. Data and the pending descriptor must
+  // outlive polling_start, including during touch processing.
+  alignas(4) uint16_t wire_[2][Raster::stripPixels];
+  spi_transaction_t pixels_{};
+  uint8_t slot_=0;
+  bool acquired_=false, pending_=false;
+  int lastX_=-1,lastY_=-1,lastW_=0,lastH_=0;
+
+  bool drain(){
+    if(!pending_)return true;
+    const auto status=spi_device_polling_end(dev_,portMAX_DELAY);
+    pending_=false;
+    return status==ESP_OK;
+  }
 
   static bool backlight() {
     ledc_timer_config_t t{};
@@ -49,8 +61,9 @@ class Lcd {
       std::memcpy(t.tx_data, buf, bytes);
     } else {
       // The only longer register writes are the two 14-byte gamma curves.
-      if (buf != wire_) std::memcpy(wire_, buf, bytes);
-      t.tx_buffer = wire_;
+      if (bytes > sizeof(wire_[0])) return false;
+      std::memcpy(wire_[0], buf, bytes);
+      t.tx_buffer = wire_[0];
     }
     return gpio_set_level(dc, data) == ESP_OK &&
            spi_device_polling_transmit(dev_, &t) == ESP_OK;
@@ -101,7 +114,7 @@ class Lcd {
     bus.sclk_io_num = GPIO_NUM_14;
     bus.quadwp_io_num = bus.quadhd_io_num = -1;
     bus.data4_io_num = bus.data5_io_num = bus.data6_io_num = bus.data7_io_num = -1;
-    bus.max_transfer_sz = sizeof(wire_);
+    bus.max_transfer_sz = sizeof(wire_[0]);
     if (spi_bus_initialize(SPI2_HOST, &bus, SPI_DMA_CH_AUTO) != ESP_OK) return false;
     spi_device_interface_config_t dev{};
     dev.mode = 3;
@@ -131,26 +144,36 @@ class Lcd {
         ledc_update_duty(speed, channel) == ESP_OK) level_ = pct;
   }
 
-  // Packed native-endian RGB565. A window is complete before this returns.
-  void stripWindow(int x, int y, int w, int h, const uint16_t *packed) {
-    if (!dev_ || !packed || w <= 0 || w > width || h <= 0 || h > 8 ||
-        x < 0 || y < 0 || x > width - w || y > height - h) return;
-    if (spi_device_acquire_bus(dev_, portMAX_DELAY) != ESP_OK) return;
-    while (h > 0) {
-      const int rows = h > 4 ? 4 : h;
-      if (!range(0x2a, x, w) || !range(0x2b, y, rows) || !reg(0x2c)) break;
-      const int count = rows * w;
-      for (int i = 0; i < count; ++i) wire_[i] = __builtin_bswap16(packed[i]);
-      if (!send(true, wire_, count * 2)) break;
-      packed += count;
-      h -= rows;
-      y += rows;
-    }
-    spi_device_release_bus(dev_);
-  }
+  uint32_t sentBytes=0, windows=0;
+  uint16_t *nextStrip(){return wire_[slot_];}
 
-  void strip(int y, int h, const uint16_t *pixels) {
-    stripWindow(0, y, width, h, pixels);
+  bool submit(int x,int y,int w,int h){
+    if(!dev_||w<=0||h<=0||x<0||y<0||x>width-w||y>height-h||
+       w*h>Raster::stripPixels||!drain())return false;
+    if(!acquired_){
+      if(spi_device_acquire_bus(dev_,portMAX_DELAY)!=ESP_OK)return false;
+      acquired_=true;
+    }
+    // Multiple spans in the same eight rows share their page address.
+    if((x!=lastX_||w!=lastW_)&&!range(0x2a,x,w))return false;
+    if((y!=lastY_||h!=lastH_)&&!range(0x2b,y,h))return false;
+    if(!reg(0x2c)||gpio_set_level(dc,1)!=ESP_OK)return false;
+    lastX_=x;lastW_=w;lastY_=y;lastH_=h;
+    pixels_.length=w*h*16;
+    pixels_.tx_buffer=wire_[slot_];
+    if(spi_device_polling_start(dev_,&pixels_,portMAX_DELAY)!=ESP_OK)return false;
+    pending_=true;
+    slot_^=1;
+    sentBytes+=w*h*2;
+    ++windows;
+    return true;
+  }
+  bool finish(){
+    const bool ok=drain();
+    if(acquired_)spi_device_release_bus(dev_);
+    acquired_=false;
+    lastX_=lastY_=-1;
+    return ok;
   }
 };
 

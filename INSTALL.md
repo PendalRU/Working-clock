@@ -203,6 +203,8 @@ Sign in with username **clock** and the separate `web_password` from your local 
 
 Use **City weather** on LED. On Pocket Crew, enable **City weather** and choose **Weather effects**. Both editions support **Auto**, **Off**, **Clouds only** and **Precipitation only**. Try **Rain (30s)** or **Snow (30s)** to preview an effect without a weather service. The previous mode returns automatically. Enable **Animation** for moving clouds, rain gear and snow scenes.
 
+On Pocket Crew and the 128 × 128 wall, choose **Auto** for the full storm effect. Heavy cloud cover dims the sky while the Sun or Moon still shows through. When the weather provider reports a thunderstorm, flashes move through the clouds and occasional bolts reach the skyline. The rain preview simulates rain alone.
+
 **Double knock the LED frame** or **double-tap the Pocket screen** to see current weather and the next three local times at 08:00, 14:00 and 20:00. Choose **Weather duration** from 5 to 60 seconds. No forecast data yet? The current weather still works on its own. Forecasts require hourly data at whole-hour UTC offsets. Check **Forecast data** after setup.
 
 - On LED, try **City preview → Weather and air**. For unreliable knocks, turn on **Knock calibration** and watch the graph. Use **Knock sensitivity → Custom** and lower **Knock threshold** to detect lighter taps. Exit calibration to use the gesture.

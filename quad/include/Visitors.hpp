@@ -1,5 +1,6 @@
 #pragma once
 #include "Panel.hpp"
+#include "CloudDeck.hpp"
 #include "VisitorArt.hpp"
 #include "DinoSteps.hpp"
 #include <string_view>
@@ -226,22 +227,6 @@ inline void fog(Panel &p,uint32_t ms,float wind) {
   }
 }
 
-inline void lightning(Panel &p,uint32_t ms) {
-  // The storm is a small cloud and glowing fork. No screen-wide flashes.
-  int cx=47+px(5*cosf((ms%77570u)*.00081f));
-  for(int y=0;y<16;++y) for(int x=0;x<33;++x) {
-    auto idx=sprites::storm[0][y][x];
-    if(idx) p.tint(cx-16+x,59+y,Panel::expand(sprites::colors[idx]),y<14?.84f:.58f);
-  }
-  for(int y=-13;y<=13;++y) for(int x=-13;x<=13;++x) {
-    int r=x*x+y*y;
-    if(r>=196) continue;
-    float k=1.f-r/196.f;
-    p.tint(cx+x,78+y,0xf78731,.36f*k*k*k);
-  }
-  stamp(p,sprites::bolt[0],cx-5,72);
-}
-
 inline void settled(Panel &p,uint32_t ms,bool sleet) {
   float strength=sleet?.43f:.97f;
   for(int x=0;x<160;++x) {
@@ -286,10 +271,6 @@ inline void sky(Panel &p,uint32_t key,int t) {
 
 // The square clock has a few extra rows above the shared 160 x 120 city.
 // Extend the same trajectories into those rows before painting any text.
-struct ExtraSky {
-  uint32_t *pixels;
-  int left,width,rows;
-};
 inline void weatherFx(Panel &p,uint32_t ms,std::string_view condition,float windKmh,float bearing,ExtraSky sky={}) {
   const bool sleet=condition=="snowy-rainy";
   const bool snow=condition=="snowy" || sleet;
@@ -297,7 +278,6 @@ inline void weatherFx(Panel &p,uint32_t ms,std::string_view condition,float wind
   const bool rain=heavy || sleet || condition=="rainy" || condition=="hail";
   const float wind=cityWind(windKmh,bearing);
   if(condition=="fog") visits::fog(p,ms,wind);
-  if(condition=="lightning" || condition=="lightning-rainy") visits::lightning(p,ms);
   if(snow) visits::settled(p,ms,sleet);
   if(!rain && !snow) return;
   auto tint=[&](int x,int y,uint32_t ink,float alpha){

@@ -55,6 +55,12 @@ Home Assistant supplies current conditions directly through its weather entity. 
 
 In Home Assistant, a six-second air card follows if indoor sensors are available. Map the optional substitutions in `pocket.yaml` to CO₂ in ppm, temperature in °C, relative humidity in percent and an optional CO₂ threshold helper in ppm. Missing readings show dashes. If all indoor readings are missing, the clock skips the extra page. **Air check** can still open it directly.
 
+## Display performance
+
+Both editions target **20 frames per second**. One ESP32 core draws the next frame while the other sends changed regions to the LCD. The scene keeps its full 160 × 120 resolution, pixel shading and weather animation. If the second frame buffer cannot be allocated, the display falls back to sequential updates.
+
+On a 2.8″ ST7789V unit running the Home Assistant firmware, **Frame rate** measured 19.9–20.0 fps in rain with 94% cloud cover across two minute changes. This sensor counts completed transfers over ten seconds. Results vary with the board and scene. For more detail, enable the optional **Display timing** diagnostic entity in Home Assistant. It reports the active mode, rendering and transfer times, skipped frames, SPI errors and memory usage.
+
 ## More controls
 
 - **City visitors**, **Street traffic** and **Rare visitors** control automatic street scenes. Use **City preview**, **Event preview** or **Scene preview** to play individual animations. Short weather tests return to the previous setting.

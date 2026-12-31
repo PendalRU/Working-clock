@@ -198,7 +198,7 @@ struct Scene:Controls {
       const bool outbound=eventDemo==6;
       crew.plan(outbound?1260:1261,outbound?1261:1262,int(demoAge)-15000,3);
       crew.forceDrop(outbound);
-    }else if(eventDemo!=giantsPreview&&(!cues.choice||inspect||coffee||cues.choice==8)&&(data.animate||demo)&&(dt<11000||dt<0)){
+    }else if(eventDemo!=giantsPreview&&(!cues.choice||inspect||coffee||cues.choice==8)&&(data.animate||demo)&&dt<dial::walkEndMs(current,style.lively)){
       int b=dt<0?current:(current+1439)%1440;
       int a=(b+1)%1440;
       if(!demo){
@@ -220,8 +220,10 @@ struct Scene:Controls {
     const bool battle=eventDemo==giantsPreview||cues.giantsPass();
     const bool district=style.city;
     if(battle)style.city=false;
+    bool storm=rainFx&&cues.choice!=6&&cues.choice!=7&&
+       (condition=="lightning"||condition=="lightning-rainy");
     cityscape(p,anim,light,sun.azimuth,lunar.altitude,lunar.azimuth,phase,clouds,style.wind,
-       style.windDir,simulated?85:cover,month,sun.peak,lunar.peak);
+       style.windDir,simulated?85:cover,month,sun.peak,lunar.peak,0.f,storm);
     style.city=district;
     dial::curb(p,t/1000,t%1000,data.seconds);
     if(cues.choice==6||cues.choice==7)weatherFx(p,now,cues.choice==6?"rainy":"snowy",12.f,90.f);

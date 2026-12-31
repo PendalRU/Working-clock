@@ -69,9 +69,7 @@ struct Party {
         for(auto walk=part.tape->walks;walk->side;walk+=2){
           const int pair=int(walk-part.tape->walks)/2;
           if(part.cast&(1u<<pair))continue;
-          int base=part.dx+walk->x;
-          int longest=std::max(base,159-base)+23;
-          if(frame>walk->frame-dial::walkFrames(0,longest)-(walk->radius?34:0))continue;
+          if(frame>part.firstWalk(*walk))continue;
           for(int i=0;i<4;++i){
             // Ensemble scenes reuse hats across the city. Preserve the full
             // ensemble's identities and only adopt one role per hat.
@@ -132,7 +130,7 @@ struct Party {
         auto &part=plan.parts[j.part];
         const auto *walk=part.tape->walks+2*j.pair;
         int base=part.dx+walk->x;
-        int earliest=walk->frame-walkFrames(0,std::max(base,159-base)+23)-(walk->radius?34:0);
+        int earliest=part.firstWalk(*walk);
         if(!stay&&!coffeeCrew&&!j.done&&frame<j.start&&frame<=earliest){
           // A stop before dispatch can safely release the role to the
           // ordinary crew. Never abandon a load or an occupied ladder.

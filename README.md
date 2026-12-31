@@ -18,7 +18,7 @@ Built with ESPHome and inspired by [Peter Cupit’s SegmentCrew](https://github.
 | [LED 64 × 64](INSTALL.md#hardware) | Waveshare ESP32-S3-RGB-Matrix with one 64 × 64 HUB75E panel | [home-assistant.yaml](home-assistant.yaml) | [standalone.yaml](standalone.yaml) |
 | [LED 128 × 128](quad/README.md) | Same controller with four 64 × 64 panels in a 2 × 2 square | [home-assistant-128.yaml](home-assistant-128.yaml) | [standalone-128.yaml](standalone-128.yaml) |
 
-Pocket Crew gives the city a wider skyline. The four-panel version adds detail to the buildings and workers. You can set the cable direction and rotate each panel in 90° steps. Both LED builds use **1:32 scan** panels.
+Pocket Crew gives the city a wider skyline and [targets 20 frames per second](pocket/README.md#display-performance) on a dual-core ESP32. The four-panel version adds detail to the buildings and workers. You can set the cable direction and rotate each panel in 90° steps. Both LED builds use **1:32 scan** panels.
 
 **Home Assistant** gives you dashboard controls, household notifications and optional flight tracking. **Standalone** hosts its own control page on the clock. It works without a router and can fetch weather over home Wi-Fi. All six builds support [encrypted Wi-Fi updates](INSTALL.md#wi-fi-updates) after the first USB install.
 
@@ -37,7 +37,7 @@ Pocket Crew gives the city a wider skyline. The four-panel version adds detail t
 | Weather on the 128 × 128 wall | A few visitors on the 64 × 64 panel |
 | --- | --- |
 | ![The sky changes from sunshine to clouds, rain, lightning and snow](media/weather-128.gif) | ![A bus drives past, a worker drops a wrench and a UFO visits the skyline](media/visitors-64.gif) |
-| Clouds move with the wind. Rain and snow drift behind the digits. Workers bring umbrellas when it rains. | A bus crosses town. A worker drops a wrench and a colleague helps. Keep an eye on the sky for a UFO. |
+| On Pocket Crew and the 128 × 128 clock, four layers of clouds roll in with the wind. During storms, flashes travel through the clouds and forked lightning occasionally reaches behind the rooftops. | A bus crosses town. A worker drops a wrench and a colleague helps. Keep an eye on the sky for a UFO. |
 
 ### How many different scenes can you spot?
 
@@ -55,7 +55,7 @@ The 128 × 128 and Pocket versions each look for a free moment every 2–5 minut
 
 ## More to try
 
-- **Workers.** Choose Classic or Lively, watch a worker turn a bar or hand it to a partner, and follow the seconds along the curb. Each worker carries one segment at a time.
+- **Workers.** Each worker carries one segment at a time and can hand it to a partner. In **Lively** mode on Pocket Crew and the 128 × 128 clock, each worker independently chooses where to enter and leave. Choose **Classic** for the original routes.
 - **Day and night.** Choose the hour and minute colors independently and set a lower brightness for nighttime. The Sun and Moon move across the sky and the buildings shift from warm daylight to cool evening colors.
 - **Alarm.** Use a connected speaker or [route the alarm through Home Assistant](home-assistant/README.md#google-speaker-alarm). While it rings, a double-tap or double knock snoozes for nine minutes.
 - **At home.** [Connect a doorbell, laundry cycle or air sensor](home-assistant/README.md#connect-events). Workers can dance while a player is active. The rhythm is generated locally without microphone input.
