@@ -1,0 +1,334 @@
+select:
+  - platform: template
+    name: Event preview
+    id: event_preview
+    icon: mdi:movie-open-play-outline
+    options: ['Live', 'Dropped tool', 'Supervisor', 'Service van', 'Download truck', 'Robot', 'Hot air balloon', 'Shooting star', 'Meteor shower', 'Wind and lights', 'Dropping a new bar', 'Dropping a removed bar', 'Coffee break', 'Nyan Cat', 'Godzilla vs Kong']
+    initial_option: 'Live'
+    optimistic: true
+    entity_category: config
+    set_action:
+      - lambda: |-
+          if(x!="Live")crew::city::life.test(0,millis());
+          crew::events::director.test(id(event_preview).index_of(x).value_or(0),millis());
+esphome:
+  includes:
+    - quad/include/Panel.hpp
+    - pocket/include/MotionData.hpp
+    - pocket/include/Dial.hpp
+    - pocket/include/PanoramaData.hpp
+    - pocket/include/Panorama.hpp
+    - pocket/include/VisitorArt.hpp
+    - pocket/include/Nyan.hpp
+    - quad/include/Visitors.hpp
+    - pocket/include/Giants.hpp
+    - pocket/include/ExtraArt.hpp
+    - quad/include/Extras.hpp
+    - quad/include/WideCards.hpp
+    - quad/include/NoticeCards.hpp
+    - pocket/include/Schedule.hpp
+    - quad/include/QuadParty.hpp
+    - pocket/include/QuadSparks.hpp
+    - quad/include/QuadLayout.hpp
+    - quad/include/QuadBuffer.hpp
+    - quad/include/QuadFace.hpp
+    - quad/include/QuadColor.hpp
+esp32:
+  framework:
+    components:
+      - name: esphome/esp-hub75
+        ref: "0.3.5"
+        # Relative to the generated .esphome/build/<node>/src/idf_component.yml.
+        path: "../../../../quad/esp-hub75"
+    sdkconfig_options:
+      CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP: "y"
+    advanced:
+      loop_task_stack_size: 12288
+
+
+display:
+  - platform: hub75
+    id: panel
+    panel_width: 64
+    panel_height: 64
+    layout_rows: 1
+    layout_cols: 4
+    layout: HORIZONTAL
+    shift_driver: GENERIC
+    scan_wiring: STANDARD_TWO_SCAN
+    r1_pin: GPIO4
+    g1_pin: GPIO5
+    b1_pin: GPIO6
+    r2_pin: GPIO7
+    g2_pin: GPIO15
+    b2_pin: GPIO16
+    a_pin: GPIO18
+    b_pin: GPIO8
+    c_pin:
+      number: GPIO3
+      ignore_strapping_warning: true
+    d_pin: GPIO42
+    e_pin: GPIO9
+    lat_pin: GPIO40
+    oe_pin: GPIO2
+    clk_pin: GPIO41
+    clock_speed: 16MHz
+    clock_phase: false
+    brightness: 0
+    bit_depth: 7
+    gamma_correct: LINEAR
+    min_refresh_rate: 120
+    double_buffer: false
+    update_interval: never
+    auto_clear_enabled: false
+    lambda: |-
+      static auto *cards=quad::workspace<crew::Canvas>(true);
+      static auto *art=quad::workspace<pixel::Panel>();
+      static quad::Face renderer;
+      if (!cards) { it.fill(Color::BLACK); return; }
+      auto &screen=*cards;
+      static int previous=-1;
+      static int last_status=-1;
+      const uint32_t now=millis();
+      const size_t selected = id(city_weather).active_index().value_or(0);
+      const size_t active = crew::weatherFeed.mode(selected, id(weather_base), now);
+      if (active != selected) id(city_weather).publish_state(active);
+      const auto& inputs=crew::inputs;
+      const bool online=inputs.online;
+      const auto weather=crew::weatherFeed.condition(active,online);
+      const float speed=online?inputs.speed:0;
+      float cover=online?inputs.cover:0;
+      if (crew::WeatherFeed::preview(active)) cover=fmaxf(cover,65.f);
+      crew::sky::clouds.advance(now,speed,inputs.bearing,cover,id(animate).state);
+      const auto alert=inputs.alert;
+      const uint32_t elapsed=now-id(demo_started);
+      if(id(demo_started) && elapsed>=(art?quad::Face::demoLength:crew::demoLength)) id(demo_started)=0;
+      const bool ringing=crew::wake.phase==crew::Alarm::Ring;
+      const bool snoozing=crew::wake.phase==crew::Alarm::Snooze;
+      const bool calibrating=crew::knock.scope.active && !ringing && id(screen_on).state;
+      auto& life=crew::city::life;
+      life.update(now);
+      if(calibrating)id(demo_started)=0;
+      if(calibrating || ringing || alert || id(demo_started) || !id(screen_on).state)life.test(0,now);
+      if(life.preview==crew::city::Conditions && !life.showingWeather(now) &&
+         crew::glance::co2.get(now,online,1,600000)<0 &&
+         crew::glance::rh.get(now,online,1,1800000)<0 &&
+         crew::glance::temperature.get(now,online,10,1800000,-1000)==-1000)
+        life.test(0,now);
+      const auto preview=life.preview;
+      if(preview==crew::city::Live && id(city_preview).active_index().value_or(0)!=0)
+        id(city_preview).publish_state(size_t(0));
+      auto& events=crew::events::director;
+      events.update(now,preview!=crew::city::Live || calibrating || ringing || snoozing || alert ||
+                    id(demo_started) || !id(screen_on).state);
+      const bool sampling=events.preview!=crew::events::Live;
+      if(!sampling && id(event_preview).active_index().value_or(0)!=0)
+        id(event_preview).publish_state(size_t(0));
+      const bool testing=preview!=crew::city::Live || sampling;
+      const auto testAge=now-life.previewAt;
+      const bool dancing=inputs.dance && id(animate).state && !ringing && !testing && !calibrating;
+      if(!id(screen_on).state || !id(animate).state || ringing || alert || id(demo_started) || testing || calibrating)
+        crew::stage=crew::DanceStage{};
+      const bool aligning=id(panel_test).state && !ringing && !calibrating && !alert;
+      const int status=!id(screen_on).state?13:aligning?21:ringing?11:alert?int(alert):calibrating?19:id(demo_started)?10:
+          preview==crew::city::AlarmInfo?14:preview==crew::city::Conditions?(life.showingWeather(now)?15:16):
+          sampling?20:testing?17:(dancing || renderer.active() || crew::stage.active())?12:(life.flying && now-life.flightAt<14000u)?18:0;
+      if (last_status!=status) {
+        id(showing).publish_state(status==21?"Panel test":crew::Notices::label(status));
+        last_status=status;
+      }
+      if (!id(screen_on).state) {
+        renderer.reset();
+        it.fill(Color::BLACK);
+        return;
+      }
+      timeval tv{};
+      gettimeofday(&tv,nullptr);
+      crew::View face;
+      const auto& conditions=inputs.conditions;
+      face.outsideTemp=online && !conditions.empty() && conditions!="unavailable" && conditions!="unknown"
+          ? inputs.temperature : NAN;
+      face.rainGear=weather==crew::Weather::Rain || weather==crew::Weather::Downpour ||
+          weather==crew::Weather::Lightning || weather==crew::Weather::Sleet;
+      face.lively=id(worker_style).active_index().value_or(1)==1;
+      face.showSeconds=id(seconds_bar).state;
+      face.hour=crew::tint(0);
+      face.minute=crew::tint(1);
+      const auto local=[](int64_t sec) {
+        auto z=ESPTime::from_epoch_local(sec);
+        return crew::Clock{z.hour,z.minute,z.second,z.day_of_month,z.month,z.day_of_week-1};
+      };
+      bool valid=tv.tv_sec>=1735689600LL && tv.tv_sec<4102444800LL;
+      const auto date=valid?local(tv.tv_sec):crew::Clock{};
+      face.drops=face.lively && id(visitors_on).state && !dancing && !renderer.active() && !crew::stage.active() &&
+          !testing && !ringing && !snoozing;
+      if((events.preview>=crew::events::Wind && events.preview<=crew::events::BarOut) || events.jobPreview(events.preview))
+        events.previewClock(face,now,valid?&date:nullptr);
+      else if(id(demo_started) || !valid)
+        crew::demo(face,id(demo_started)?elapsed:now%(art?quad::Face::demoLength:crew::demoLength),valid?&date:nullptr);
+      else
+        crew::realTime(face,tv.tv_sec,tv.tv_usec/1000,id(animate).state && !testing,local);
+      face.townMs=(id(animate).state || face.demo)?now:0;
+      const int start=crew::secondsOfDay(id(night_start).hour,id(night_start).minute,id(night_start).second);
+      const int stop=crew::secondsOfDay(id(night_end).hour,id(night_end).minute,id(night_end).second);
+      const bool night=valid && id(auto_night).state &&
+        crew::nightAt(crew::secondsOfDay(date.hour,date.minute,date.second),start,stop);
+      static quad::ColorOutput level;
+      level.set(night?id(night_bright).state:id(bright).state);
+      if(level.driver<previous) {
+        id(panel).set_brightness(level.driver);
+        previous=level.driver;
+      }
+      if(valid) {
+        static int64_t moon_minute=-1;
+        static float phase=-1.f;
+        static crew::Horizon sky;
+        static float nextSun=-90.f;
+        if(moon_minute!=tv.tv_sec/60 || (!sky.valid && std::isfinite(inputs.lat) && std::isfinite(inputs.lon))){
+          moon_minute=tv.tv_sec/60;
+          phase=crew::moonPhase(tv.tv_sec);
+          if(std::isfinite(inputs.lat) && std::isfinite(inputs.lon)) {
+            sky=crew::Horizon::at(moon_minute*60,inputs.lat,inputs.lon);
+            nextSun=crew::Horizon::at(moon_minute*60+60,inputs.lat,inputs.lon).sun.altitude;
+          } else sky={};
+          char pos[86]="Set location";
+          if(sky.valid) snprintf(pos,sizeof(pos),"Sun %.0f° / Moon %.0f°",sky.sun.altitude,sky.moon.altitude);
+          if(id(sky_position).state!=pos)id(sky_position).publish_state(pos);
+        }
+        face.moon=phase;
+        face.setSky(sky,nextSun,(tv.tv_sec%60+tv.tv_usec/1.e6f)/60.f,date,id(horizon_on).state);
+        face.trees=id(trees_on).state;
+        face.snowy=weather==crew::Weather::Snow;
+      }
+      if(events.preview==crew::events::Wind){
+        face.lively=true;
+        face.gust=1;
+        face.lanterns=true;
+        face.rainGear=false;
+      }else if(valid && !testing && !face.demo && id(animate).state){
+        face.lanterns=face.horizon.sun.altitude<=-4;
+        if(active==crew::WeatherFeed::Auto && online && !conditions.empty() &&
+           conditions!="unavailable" && conditions!="unknown")
+          face.gust=crew::events::lean(speed,inputs.bearing);
+      }
+      const uint32_t age=id(animate).state?crew::notices.elapsed(now):0;
+      const bool native=art && !aligning && !ringing && !calibrating && !alert &&
+          preview!=crew::city::AlarmInfo && preview!=crew::city::Conditions;
+      if (!native) renderer.reset();
+      if (aligning) {
+        // The output mapper supplies the four independent reference patterns.
+      } else if (native) {
+        quad::Inputs i;
+        i.now=now;
+        i.minute=uint32_t(tv.tv_sec/60);
+        i.t=date.second*1000+tv.tv_usec/1000;
+        if(valid)i.neighbour=local(tv.tv_sec+(i.t>=42000?60:-60));
+        i.valid=valid;
+        i.animate=id(animate).state;
+        i.traffic=id(traffic_on).state;
+        i.rare=id(visitors_on).state;
+        i.van=inputs.serviceVan;
+        i.truck=inputs.downloadTruck;
+        i.flights=inputs.airTraffic;
+        i.dancing=dancing;
+        i.fireworks=crew::newYear(id(new_year_fireworks).state && i.animate && !testing,
+            valid,date.month,date.day,date.hour,date.minute);
+        i.night=night;
+        i.darkSky=level.darkSky();
+        i.snoozing=snoozing;
+        i.wind=speed;
+        i.bearing=inputs.bearing;
+        i.cover=cover;
+        i.weather=weather;
+        i.clouds=crew::WeatherFeed::clouds(active,online);
+        i.demoMs=id(demo_started)?elapsed:now%quad::Face::demoLength;
+        renderer.render(*art,face,i);
+      } else if (preview==crew::city::AlarmInfo && valid) {
+        int snooze=snoozing?int((crew::Alarm::delayMs-std::min<uint32_t>(now-crew::wake.started,crew::Alarm::delayMs)+999)/1000):-1;
+        crew::glance::alarm(screen,testAge,tv.tv_sec,60*id(alarm_time).hour+id(alarm_time).minute,
+            id(alarm_repeat).active_index().value_or(0),id(last_alarm),id(alarm_enabled).state,snooze);
+      } else if (life.showingWeather(now)) {
+        const auto& outlook=crew::forecast::feed.page(tv.tv_sec,ESPTime::from_epoch_local,inputs.lat,inputs.lon);
+        crew::forecast::draw(screen,id(animate).state?testAge:0,online?inputs.conditions.c_str():"",
+            face.outsideTemp,online&&std::isfinite(inputs.speed)?speed:NAN,outlook);
+      } else if (preview==crew::city::Conditions) {
+        crew::drawAirReport(screen,id(animate).state?testAge-life.weatherMs:0,
+            crew::glance::co2.get(now,online,1,600000),
+            crew::glance::temperature.get(now,online,10,1800000,-1000),
+            crew::glance::rh.get(now,online,1,1800000),
+            std::isfinite(inputs.ppmLimit)?int(inputs.ppmLimit):-1);
+      } else if (!ringing && alert==crew::AirCheck) {
+        const auto &r=crew::readings;
+        crew::drawAirReport(screen,age,r.ppm,r.temp10,r.humidity,r.limit);
+      } else if (!ringing && alert) crew::drawNotice(screen,alert,age);
+      else if(calibrating)crew::knock_art::draw(screen,crew::knock,now);
+      else {
+        const bool musicScene=!face.demo && !ringing && (dancing || crew::stage.active());
+        if(musicScene){face.gust=0;face.lanterns=false;}
+        const bool fireworks=crew::newYear(id(new_year_fireworks).state && id(animate).state && !testing,
+            valid,date.month,date.day,date.hour,date.minute);
+        const uint32_t minute=uint32_t(tv.tv_sec/60);
+        const int timeInMinute=date.second*1000+tv.tv_usec/1000;
+        const bool available=valid && !testing && !musicScene && !face.demo && !ringing &&
+            !snoozing && !fireworks && id(animate).state;
+        auto scenes=events.interlude(life,now,minute,timeInMinute,face,available,
+            id(traffic_on).state,id(visitors_on).state,inputs.airTraffic,
+            inputs.serviceVan,inputs.downloadTruck,night);
+        auto& street=scenes.street;
+        auto& event=scenes.event;
+        auto skyScene=life.skyFrame(now,street);
+        street.prepare(face);
+        auto paintSky=[&](crew::Canvas &sky){
+          if(!testing)crew::drawWeather(sky,weather,id(animate).state ? now : 0);
+          const bool showClouds=crew::WeatherFeed::clouds(active,online) &&
+              (!testing || preview==crew::city::Sunrise || preview==crew::city::Sunset);
+          const bool perched=street.scene==crew::city::Birds && crew::city::perch.solo;
+          skyScene.skyBackdrop(sky,face.horizon,showClouds?&crew::sky::clouds:nullptr,weather,
+                               face.moon,perched?nullptr:&street);
+        };
+        if(musicScene){
+          crew::stage.draw(screen,face,now,dancing,paintSky);
+        } else {
+          crew::Plan plan(face);
+          screen.base(face,plan);
+          event.paintBack(screen);
+          screen.crewScene(plan,face);
+        }
+        if (!testing && !musicScene && !ringing && !snoozing && !fireworks &&
+            (scenes.snowMs>=0 || (!id(animate).state && face.snowy))) {
+          auto winter=face;
+          winter.live.second=scenes.snowMs>=0?scenes.snowMs/1000:25;
+          crew::drawSnowman(screen,winter,scenes.snowMs>=0?uint32_t(scenes.snowMs%1000):0u);
+        }
+        if (fireworks) crew::drawFireworks(screen,1000u*(60*date.minute+date.second)+tv.tv_usec/1000);
+        street.paint(screen);
+        event.paint(screen);
+        if(preview==crew::city::Birds || (!testing && !musicScene && !face.demo && !ringing && !snoozing && !fireworks))
+          crew::city::perch.draw(screen,face,skyScene,now,uint32_t(tv.tv_sec/60),
+              id(animate).state && id(visitors_on).state,preview==crew::city::Birds);
+        if(!musicScene)paintSky(screen);
+        if (!testing && (ringing || snoozing) && face.phase<0)
+          crew::alarmIcon(screen,now-crew::wake.started,id(animate).state,snoozing);
+        if(street.scene==crew::city::Rex)crew::DinoSteps(street.age).shake<64,64>(screen.pixels);
+      }
+      quad::Layout layout;
+      layout.first=id(chain_first).active_index().value_or(0);
+      layout.counterclockwise=id(chain_direction).active_index().value_or(0)==1;
+      layout.turn[0]=id(turn_panel_1).active_index().value_or(0);
+      layout.turn[1]=id(turn_panel_2).active_index().value_or(0);
+      layout.turn[2]=id(turn_panel_3).active_index().value_or(0);
+      layout.turn[3]=id(turn_panel_4).active_index().value_or(0);
+      layout.whole=id(orientation).active_index().value_or(0);
+      layout.paint(aligning,
+          [&](int x,int y) -> uint32_t {
+            if (native) return renderer.at(*art,x,y);
+            return screen.pixels[(y>>1)*64+(x>>1)];
+          },
+          [&](uint32_t rgb,int u,int v){return level.apply(rgb,u,v);},
+          [&](int x,int y,const uint8_t *row){
+            it.draw_pixels_at(x,y,64,1,row,display::ColorBitness::COLOR_BITNESS_888,false);
+          });
+      if(level.driver>previous) {
+        id(panel).set_brightness(level.driver);
+        previous=level.driver;
+      }

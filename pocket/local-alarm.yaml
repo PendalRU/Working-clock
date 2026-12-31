@@ -1,0 +1,27 @@
+interval:
+  - interval: 10ms
+    then:
+      - lambda: |-
+          const float v=id(pocket_clock_volume).state;
+          pixel::alarm.audio(pixel::device.ticks(),
+            id(pocket_alarm_enabled).state,
+            v>=0.f && v<=100.f ? int(v) : 0);
+  - interval: 200ms
+    then:
+      - lambda: |-
+          const auto stamp=id(wall).now();
+          const bool valid=stamp.is_valid() && stamp.year>=2025 && stamp.year<2100;
+          const uint32_t day=valid ? uint32_t(((stamp.year-2024)*13+stamp.month)*32+stamp.day_of_month):0;
+          auto &a=pixel::alarm;
+          const int scheduled=id(pocket_alarm_time).hour*60+id(pocket_alarm_time).minute;
+          const unsigned target=4;  // Local speaker only.
+          a.prime(valid,id(pocket_alarm_enabled).state,day,stamp.hour*60+stamp.minute,
+              scheduled,id(pocket_last_alarm));
+          if(a.tick(pixel::device.ticks(),id(pocket_alarm_enabled).state,valid,day,
+              stamp.day_of_week-1,stamp.hour*60+stamp.minute,
+              scheduled,
+              id(pocket_alarm_repeat).active_index().value_or(0),
+              target,id(pocket_last_alarm)))
+            id(pocket_alarm_enabled).turn_off();
+          const char *state=a.status(id(pocket_alarm_enabled).state,valid);
+          if(id(pocket_alarm_status).state!=state)id(pocket_alarm_status).publish_state(state);

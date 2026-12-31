@@ -1,0 +1,153 @@
+substitutions:
+  clock_timezone: "Etc/UTC"
+  weather_button: "Weather"
+
+packages:
+  display: !include pocket/display.yaml
+  city: !include pocket/city.yaml
+  schedule: !include pocket/schedule.yaml
+  alarm: !include pocket/local-alarm.yaml
+  weather: !include pocket/open-meteo.yaml
+
+wifi:
+  reboot_timeout: 0s
+  power_save_mode: none
+  networks: !include networks.yaml
+  ap:
+    ssid: "Working Clock Pocket"
+    password: !secret access_point_password
+    ap_timeout: 60s
+    manual_ip:
+      static_ip: 192.168.4.1
+      gateway: 192.168.4.1
+      subnet: 255.255.255.0
+
+# Updates require a local, encrypted ESPHome client. Keep browser upload off.
+ota:
+  - platform: esphome
+    port: 3232
+    encryption:
+      key: !secret ota_encryption_key
+    allow_partition_access: false
+
+web_server:
+  port: 80
+  version: 3
+  local: true
+  log: false
+  ota: false
+  auth:
+    type: digest
+    username: clock
+    password: !secret web_password
+
+# The CYD has no battery-backed RTC. Re-enter time after a cold start without SNTP.
+datetime:
+  - platform: template
+    type: datetime
+    id: manual_clock
+    name: Manual date and time
+    optimistic: true
+    initial_value: "2026-01-01 12:00:00"
+
+button:
+  - platform: template
+    name: Apply manual time
+    icon: mdi:clock-check-outline
+    on_press:
+      - lambda: |-
+          auto edit = id(manual_clock).state_as_esptime();
+          if (edit.year < 2025 || edit.year > 2099) return;
+          edit.recalc_timestamp_local();
+          const auto stamp = edit.timestamp;
+          if (stamp < 1735689600LL || stamp >= 4102444800LL) return;
+          const auto local = ESPTime::from_epoch_local(stamp);
+          if (local.year != edit.year || local.month != edit.month ||
+              local.day_of_month != edit.day_of_month || local.hour != edit.hour ||
+              local.minute != edit.minute || local.second != edit.second) return;
+          timeval tv{stamp, 0};
+          settimeofday(&tv, nullptr);
+
+text_sensor:
+  - platform: template
+    name: Clock time
+    update_interval: 5s
+    lambda: |-
+      auto now = id(wall).now();
+      if (!now.is_valid() || now.year < 2025 || now.year > 2099)
+        return std::string("Waiting for time");
+      return now.strftime("%Y-%m-%d %H:%M:%S");
+  - platform: template
+    name: Forecast data
+    id: forecast_data
+    entity_category: diagnostic
+    update_interval: 5s
+    lambda: |-
+      char text[164];
+      crew::forecast::feed.page(::time(nullptr),ESPTime::from_epoch_local,pixel::device.data.lat,pixel::device.data.lon).summary(text,sizeof text);
+      return std::string(text);
+
+switch:
+  - platform: template
+    name: Dance
+    id: dance
+    icon: mdi:music
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+
+interval:
+  - interval: 6ms
+    then:
+      - lambda: |-
+          auto &unit = pixel::device;
+          unit.touch.setSensitivity(id(sensitivity).active_index().value_or(1));
+          const auto stamp=id(wall).now();
+          const bool night=id(auto_night).state&&stamp.is_valid()&&pixel::Controls::nightTime(
+            stamp.hour*60+stamp.minute,60*id(night_start).hour+id(night_start).minute,
+            60*id(night_end).hour+id(night_end).minute);
+          unit.lightScale=night?id(night_level).state:id(day_level).state;
+          unit.flip=id(orientation).active_index().value_or(0)!=0;
+          unit.expire(unit.ticks());
+          if(unit.effect<4&&id(effects).active_index().value_or(0)!=size_t(unit.effect))
+            id(effects).publish_state(size_t(unit.effect));
+          if(!unit.cityDemo&&id(city_preview).active_index().value_or(0))id(city_preview).publish_state(size_t(0));
+          if(!unit.eventDemo&&id(event_preview).active_index().value_or(0))id(event_preview).publish_state(size_t(0));
+          if(!unit.due(id(screen_on).state)){
+            if(!unit.active){
+              const char *status=unit.displayOK?"Off":"LCD error";
+              if(id(showing).state!=status)id(showing).publish_state(status);
+            }
+            return;
+          }
+          unit.celestial=id(sun_moon).state;
+          unit.windows=id(windows_on).state;
+          unit.lamps=id(lamps_on).state;
+          unit.season=id(seasons).state;
+          unit.traffic=id(traffic).state;
+          unit.rare=id(rare).state;
+          unit.fireworks=id(fireworks_on).state;
+          unit.lively=id(worker_style).active_index().value_or(1)!=0;
+          unit.localHour=id(pocket_alarm_time).hour;
+          unit.localMinute=id(pocket_alarm_time).minute;
+          auto &d=unit.data;
+          // Browser controls are local, including Dance in direct Wi-Fi mode.
+          d.online=true;
+          unit.music(id(dance).state?1:0,unit.ticks());
+          d.lat=id(meteo_latitude).state;
+          d.lon=id(meteo_longitude).state;
+          if(d.lat==0 && d.lon==0){d.lat=NAN;d.lon=NAN;}
+          const bool fresh=crew::meteo.fresh(millis());
+          d.temp=fresh?crew::meteo.temperature:NAN;
+          d.condition=fresh?std::string_view(crew::meteo.condition()):std::string_view();
+          d.wind=fresh?crew::meteo.windKmh:NAN;
+          d.windDir=fresh?crew::meteo.bearing:NAN;
+          d.cover=fresh?crew::meteo.cover:0;
+          d.weather=id(weather_on).state;
+          d.animate=id(animation_on).state;
+          d.visitors=id(visitors_on).state;
+          d.seconds=id(seconds_on).state;
+          d.duration=int(id(duration_weather).state);
+          const char *state=unit.draw(ESPTime::from_epoch_local);
+          if(!unit.cues.choice && id(scene_preview).active_index().value_or(0))
+            id(scene_preview).publish_state(size_t(0));
+          if(id(showing).state!=state)id(showing).publish_state(state);

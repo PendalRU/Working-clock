@@ -30,7 +30,7 @@ struct Scene {
     }
   }
   // Five columns per letter, with a shorter word space.
-  void title(const char *text,Ink ink,int y=54) {
+  void word(const char *text,int x,int y,Ink ink) {
     static constexpr uint8_t letters[][7]={
       {14,17,17,31,17,17,17}, {30,17,17,17,17,17,30}, // A D
       {31,16,16,30,16,16,31}, {14,17,16,23,17,17,14}, // E G
@@ -41,16 +41,11 @@ struct Scene {
       {15,16,16,14,1,1,30}, {31,4,4,4,4,4,4}, // S T
       {17,17,17,17,17,17,14}, {17,17,17,21,21,21,10}, // U W
       {15,16,16,16,16,16,15}, {17,17,10,4,4,4,4}, // C Y
-      {30,17,17,30,16,16,16}, {30,17,17,30,17,17,30} // P B
+      {30,17,17,30,16,16,16}, {30,17,17,30,17,17,30}, // P B
+      {31,16,16,30,16,16,16}, {17,17,10,4,10,17,17}, // F X
+      {31,1,2,4,8,16,31}, {17,17,17,17,17,10,4} // Z V
     };
-    constexpr const char *alphabet="ADEGHIKLMNORSTUWCYPB";
-    int width=-1;
-    for(const char *s=text;*s;++s)width+=*s==' '?3:6;
-    int x=(65-width)/2;
-    for(int i=0;i<x-4;++i) {
-      Ink accent=shade(ink,35+90*i/x);
-      p(i+1,y+3,accent);p(62-i,y+3,accent);
-    }
+    constexpr const char *alphabet="ADEGHIKLMNORSTUWCYPBFXZV";
     for(;*text;++text) {
       if(*text==' '){x+=3;continue;}
       int n=0;
@@ -59,6 +54,17 @@ struct Scene {
         if(letters[n][j]&(16>>i))p(x+i,y+j,ink);
       x+=6;
     }
+  }
+
+  void title(const char *text,Ink ink,int y=54) {
+    int width=-1;
+    for(const char *s=text;*s;++s)width+=*s==' '?3:6;
+    int x=(65-width)/2;
+    for(int i=0;i<x-4;++i) {
+      Ink accent=shade(ink,35+90*i/x);
+      p(i+1,y+3,accent);p(62-i,y+3,accent);
+    }
+    word(text,x,y,ink);
   }
 
   void badge(bool good) {

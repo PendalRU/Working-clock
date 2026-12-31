@@ -56,7 +56,8 @@ public:
   static const char *label(int code) {
     static constexpr const char *labels[]={"Clock","Air out","Air OK","Wash done",
         "Welcome home","Washing","Dryer done","Door open","Air Check","Doorbell",
-        "Preview","Alarm","Dance","Display off"};
+        "Preview","Alarm","Dance","Display off","Next alarm","Weather","Air Check","City preview","Flyover",
+        "Knock calibration","Event preview"};
     return unsigned(code)<sizeof(labels)/sizeof(labels[0])?labels[code]:labels[0];
   }
 };

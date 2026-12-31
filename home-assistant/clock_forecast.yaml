@@ -1,0 +1,78 @@
+# Optional Home Assistant package. Choose your hourly weather entity and clock actions.
+automation:
+  - id: working_clock_forecast
+    alias: Working Clock forecast
+    mode: restart
+    trace:
+      stored_traces: 0
+    triggers:
+      - trigger: homeassistant
+        event: start
+      - trigger: time_pattern
+        minutes: "/15"
+        seconds: "0"
+      - trigger: state
+        entity_id:
+          - sensor.segmentcrew_now_showing
+          # - sensor.segmentcrew_128_now_showing
+          # - sensor.pocket_crew_now_showing
+        from:
+          - unavailable
+          - unknown
+        for: "00:00:05"
+    actions:
+      - variables:
+          source: weather.forecast_home
+          clocks:
+            - {showing: sensor.segmentcrew_now_showing, send: esphome.crew64_forecast}
+            # - {showing: sensor.segmentcrew_128_now_showing, send: esphome.crew128_forecast}
+            # - {showing: sensor.pocket_crew_now_showing, send: esphome.crew_cyd_forecast}
+      - condition: template
+        value_template: "{{ has_value(source) and state_attr(source, 'temperature_unit') == '°C' }}"
+      - action: weather.get_forecasts
+        target:
+          entity_id: "{{ source }}"
+        data:
+          type: hourly
+        response_variable: report
+      - variables:
+          issued: "{{ (as_timestamp(now()) // 60) | int }}"
+      - variables:
+          slots: >-
+            {%- set allowed = ['clear-night','cloudy','exceptional','fog','hail','lightning',
+             'lightning-rainy','partlycloudy','pouring','rainy','snowy','snowy-rainy','sunny',
+             'windy','windy-variant'] -%}
+            {%- set src = report.get(source) if report is mapping else none -%}
+            {%- set rows = src.get('forecast') if src is mapping else none -%}
+            {%- set ns = namespace(points=[]) -%}
+            {%- for p in (rows if rows is sequence else []) if p is mapping -%}
+              {%- set stamp = p.get('datetime') -%}
+              {%- set dt = as_datetime(stamp, none) if stamp is string else none -%}
+              {%- set val = p.get('temperature') -%}
+              {%- set kind = p.get('condition') -%}
+              {%- if dt is not none and dt.tzinfo is not none and kind in allowed
+                  and val is number and val is not boolean and -90 <= val <= 90 -%}
+                {%- set local = as_local(dt) -%}
+                {%- set minute = (as_timestamp(dt) // 60) | int -%}
+                {%- if local.hour in [8,14,20] and not (local.minute or local.second or local.microsecond)
+                    and minute % 60 == 0 and issued < minute <= issued + 2880 -%}
+                  {%- set ns.points = ns.points + [(minute, minute ~ ',' ~ kind ~ ',' ~ ((val*10)|round|int))] -%}
+                {%- endif -%}
+              {%- endif -%}
+            {%- endfor -%}
+            {%- set points = ns.points | sort(attribute=0) | unique(attribute=0) | list -%}
+            {{- 'v1|' ~ (points[:6] | map(attribute=1) | join(';')) -}}
+      - condition: template
+        value_template: "{{ slots | length > 3 }}"
+      - repeat:
+          for_each: "{{ clocks }}"
+          sequence:
+            - if:
+                - condition: template
+                  value_template: "{{ has_value(repeat.item.showing) }}"
+              then:
+                - action: "{{ repeat.item.send }}"
+                  continue_on_error: true
+                  data:
+                    issued: "{{ issued }}"
+                    slots: "{{ slots }}"

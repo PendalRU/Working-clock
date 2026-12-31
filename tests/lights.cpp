@@ -69,9 +69,9 @@ int main() {
       for(int shift:{0,8,16}){
         unsigned under=(sky.pixels[i]>>shift)&255;
         assert(((mix.pixels[i]>>shift)&255)>=under);
-        if(y<=40)assert(((dancing.pixels[i]>>shift)&255)>=under);
+        if(y<cityTop)assert(((dancing.pixels[i]>>shift)&255)>=under);
       }
-      if(y<11 || y>floorY || (y<=40 && base.pixels[i])) {
+      if(y<11 || y>floorY || (y<cityTop && base.pixels[i])) {
         assert(mix.pixels[i]==base.pixels[i] && dancing.pixels[i]==base.pixels[i]);
         assert(hit.pixels[i]==base.pixels[i]);
         assert(quiet.pixels[i]==base.pixels[i]);
@@ -84,7 +84,7 @@ int main() {
       party::dancer(kick,center,who,1,n);
       assert(changes(still,tap)==0 && changes(still,kick,.1f)>35);
       int helmet=0,gloves=0;
-      for(int y=42;y<=55;y++)for(int x=center-6;x<=center+6;x++){
+      for(int y=cityTop;y<=floorY;y++)for(int x=center-6;x<=center+6;x++){
         auto pixel=kick.pixels[y*64+x];
         if(pixel==0xffeb7a)helmet++;
         if(pixel==0xfff1d6)gloves++;

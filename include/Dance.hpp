@@ -43,7 +43,7 @@ struct DanceStage {
     // ordinary crew has appeared we never replace it in flight.
     if(!booked && v.phase>=0 && v.phase<early && full() && stay){
       Plan pending(v);
-      if(!pending.bridges)booked=true;
+      if(!pending.bridges && v.phase<pending.firstGate)booked=true;
     }
     prevPhase=v.phase;
     v.performers=booked;
@@ -64,7 +64,8 @@ struct DanceStage {
           reserve(Plan::porterId(m),plan.porter(m,v.phase));
       }
     }
-    bool canJoin=v.phase<0 || booked || (v.phase+entrance-presence[0]<early && !plan.bridges);
+    int gate=plan.firstGate<early?plan.firstGate:early;
+    bool canJoin=v.phase<0 || booked || (v.phase+entrance-presence[0]<gate && !plan.bridges);
     int maxPresence=0;
     for(int i=0;i<4;i++){
       int& p=presence[i];
@@ -91,7 +92,8 @@ struct DanceStage {
       else {
         int dir=(i<2?1:-1)*(stay && canJoin?1:-1);
         int step=((now/(125+i*8)+i)&1)?1:-1;
-        c.worker(street(i,presence[i]),floorY,dir,step,false,false);
+        c.worker(street(i,presence[i]),floorY,dir,step,false,false,
+                 Gesture::Still,false,Persona::Builder,{},v.lively);
       }
     }
     c.crewScene(plan,v);

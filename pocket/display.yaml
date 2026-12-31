@@ -1,0 +1,136 @@
+esphome:
+  name: crew-cyd
+  friendly_name: Pocket Crew
+  includes:
+    - pocket/include/
+  on_boot:
+    - priority: -100
+      then:
+        - lambda: |-
+            int mode=id(last_weather);
+            if(mode<0||mode>=4)mode=0;
+            pixel::device.skyEffect(mode,pixel::device.ticks());
+            id(effects).publish_state(size_t(mode));
+    - priority: 550
+      then:
+        - lambda: |-
+            pixel::device.begin();
+            ESP_LOGW("pocket","LCD %d Touch %d",int(pixel::device.displayOK),int(pixel::device.touchOK));
+esp32:
+  board: esp32dev
+  flash_size: 4MB
+  flash_mode: dio
+  partitions: pocket/cyd.csv
+  framework:
+    type: esp-idf
+    advanced:
+      include_builtin_idf_components: [esp_driver_spi, esp_driver_ledc, esp_driver_gpio]
+      enable_ota_rollback: true
+logger:
+  level: WARN
+
+time:
+  - platform: sntp
+    id: wall
+    timezone: ${clock_timezone}
+    update_interval: 6h
+
+output:
+  - platform: template
+    type: float
+    id: screen_power
+    write_action:
+      - lambda: pixel::device.level = int(lroundf(100*state));
+light:
+  - platform: monochromatic
+    name: Screen backlight
+    id: screen_backlight
+    restore_mode: RESTORE_DEFAULT_ON
+    output: screen_power
+    gamma_correct: 1.0
+    default_transition_length: 0.2s
+switch:
+  - platform: template
+    name: Display
+    id: screen_on
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+  - platform: template
+    name: City weather
+    id: weather_on
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+  - platform: template
+    name: City visitors
+    id: visitors_on
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+  - platform: template
+    name: Animation
+    id: animation_on
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+  - platform: template
+    name: Seconds
+    id: seconds_on
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+
+select:
+  - platform: template
+    name: Scene preview
+    icon: mdi:movie-open-play-outline
+    id: scene_preview
+    options: ['Live','Service and downloads','Site inspection','Robot','Lost wrench','Coffee break','Wind and rain','Snowman','Dance','Fireworks','Air out','Air OK','Washing','Wash done','Dryer done','Door open','Doorbell','Welcome home','Next alarm','Ringing','Snoozed','Tap check']
+    initial_option: 'Live'
+    optimistic: true
+    set_action:
+      - lambda: pixel::device.tryScene(id(scene_preview).index_of(x).value_or(0));
+number:
+  - platform: template
+    name: Weather duration
+    id: duration_weather
+    min_value: 5
+    max_value: 60
+    step: 1
+    unit_of_measurement: s
+    initial_value: 15
+    restore_value: true
+    optimistic: true
+button:
+  - platform: template
+    name: ${weather_button}
+    on_press:
+      - lambda: pixel::device.request = true;
+  - platform: template
+    name: Preview workers
+    on_press:
+      - lambda: pixel::device.tryPreview();
+text_sensor:
+  - platform: template
+    name: Now showing
+    id: showing
+    update_interval: never
+
+sensor:
+  - platform: template
+    name: Touch taps
+    id: taps
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    update_interval: 2s
+    lambda: return pixel::device.touch.taps;
+  - platform: template
+    name: Double taps
+    id: doubles
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    update_interval: 2s
+    lambda: return pixel::device.touch.doubles;
+  - platform: template
+    name: Frame rate
+    accuracy_decimals: 1
+    unit_of_measurement: fps
+    entity_category: diagnostic
+    update_interval: 10s
+    lambda: return pixel::device.fps();

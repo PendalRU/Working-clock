@@ -77,7 +77,7 @@ def main():
     create(networks, "- ssid: !secret wifi_ssid\n  password: !secret wifi_password\n" if ssid else "[]\n")
     print("Created secrets.yaml and networks.yaml. Keep both files and all binaries private.")
     if not ssid:
-        print("Direct Wi-Fi selected. Use standalone.yaml only.")
+        print("Direct Wi-Fi selected. Use a standalone profile.")
 
 
 if __name__ == "__main__":

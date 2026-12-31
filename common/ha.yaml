@@ -1,11 +1,30 @@
-# Home Assistant only. No local web server or microphone capture.
-esphome:
-  includes:
-    - include/NoticeArt.hpp
-    - include/AirReport.hpp
-
 api:
   actions:
+    - action: city_status
+      variables:
+        down: int
+        progress: int
+      then:
+        - lambda: crew::events::director.report.receive(down,progress,millis());
+        - api.respond: {}
+    - action: forecast
+      variables:
+        issued: int
+        slots: string
+      then:
+        - lambda: |-
+            if(!slots.empty())
+              crew::forecast::feed.receive(issued,{slots.c_str(),slots.size()},::time(nullptr));
+    - action: flyover_to
+      variables:
+        heading: int
+        city: string
+        paint: int
+        origin: string
+      then:
+        - lambda: |-
+            if(id(air_traffic).active_index().value_or(0)==1 && id(screen_on).state && id(animate).state)
+              crew::city::life.pass(${takeoff_time},heading,city.c_str(),paint,origin.c_str());
     - action: music_gate
       variables:
         mode: int
@@ -47,6 +66,15 @@ script:
               id(google_target).active_index().value_or(0)+1 : 0;
           const char *route=crew::Alarm::destination(crew::wake.phase==crew::Alarm::Ring?crew::wake.route:0);
           if(id(alarm_route).state!=route) id(alarm_route).publish_state(route);
+          s.airTraffic=id(air_traffic).active_index().value_or(0)==1;
+          s.serviceVan=id(service_van).state;
+          s.downloadTruck=id(download_truck).state;
+          s.lat=id(home_lat).state;
+          s.lon=id(home_lon).state;
+          s.temperature=id(outside_temp).state;
+          if(id(temperature_unit).state=="°F")s.temperature=(s.temperature-32.f)*5.f/9.f;
+          s.conditions=id(local_conditions).state.c_str();
+          s.ppmLimit=id(air_limit).state;
           s.online=connected && id(local_conditions).has_state();
           if (s.online) {
             s.speed=crew::sky::kmh(id(wind_speed).state,id(wind_unit).state);
@@ -69,6 +97,18 @@ number:
     initial_value: 12
 
 switch:
+  - platform: template
+    name: Service van
+    id: service_van
+    icon: mdi:ambulance
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+  - platform: template
+    name: Download truck
+    id: download_truck
+    icon: mdi:truck-delivery
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
   - platform: template
     name: Alerts
     id: enable_alerts
@@ -102,6 +142,15 @@ switch:
     restore_mode: RESTORE_DEFAULT_ON
 
 select:
+  - platform: template
+    name: Air traffic
+    id: air_traffic
+    icon: mdi:airplane
+    options: ['Off', 'Live']
+    initial_option: 'Live'
+    optimistic: true
+    restore_value: true
+    entity_category: config
   - platform: template
     name: Alarm output
     id: alarm_output
@@ -207,6 +256,22 @@ button:
         - lambda: crew::notices.clearAir(millis());
 
 text_sensor:
+  - platform: homeassistant
+    id: temperature_unit
+    entity_id: ${weather_entity}
+    attribute: temperature_unit
+    internal: true
+  - platform: template
+    id: server_activity
+    name: Server activity
+    entity_category: diagnostic
+    icon: mdi:server-network
+    update_interval: 5s
+    lambda: |-
+      char text[64];
+      crew::events::director.report.summary(text,sizeof(text),millis());
+      if(id(server_activity).state==text)return {};
+      return std::string(text);
   - platform: template
     id: alarm_route
     name: Alarm route
@@ -242,6 +307,46 @@ text_sensor:
         - lambda: crew::weatherFeed.receive(id(local_conditions).state);
 
 sensor:
+  - platform: homeassistant
+    id: home_lat
+    entity_id: zone.home
+    internal: true
+    attribute: latitude
+  - platform: homeassistant
+    id: home_lon
+    entity_id: zone.home
+    internal: true
+    attribute: longitude
+  - platform: homeassistant
+    id: outside_temp
+    entity_id: ${weather_entity}
+    internal: true
+    attribute: temperature
+  - platform: homeassistant
+    id: indoor_ppm
+    entity_id: ${indoor_co2_entity}
+    internal: true
+    on_value:
+      then:
+        - lambda: crew::glance::co2.set(x,millis());
+  - platform: homeassistant
+    id: indoor_temperature
+    entity_id: ${indoor_temperature_entity}
+    internal: true
+    on_value:
+      then:
+        - lambda: crew::glance::temperature.set(x,millis());
+  - platform: homeassistant
+    id: indoor_rh
+    entity_id: ${indoor_humidity_entity}
+    internal: true
+    on_value:
+      then:
+        - lambda: crew::glance::rh.set(x,millis());
+  - platform: homeassistant
+    id: air_limit
+    entity_id: ${co2_limit_entity}
+    internal: true
   - platform: homeassistant
     id: wind_speed
     entity_id: ${weather_entity}

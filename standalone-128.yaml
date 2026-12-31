@@ -1,0 +1,15 @@
+substitutions:
+  clock_timezone: "Etc/UTC"  # Set your IANA time zone before compiling.
+  brightness_mode: box
+  setup_ap: "Working Clock 128"
+
+packages:
+  clock: !include common/clock.yaml
+  layout: !include quad/panels.yaml
+  matrix: !include quad/display.yaml
+  weather: !include common/open-meteo.yaml
+  local: !include common/standalone.yaml
+
+esphome:
+  name: crew128
+  friendly_name: SegmentCrew 128

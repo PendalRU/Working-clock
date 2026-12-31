@@ -39,8 +39,9 @@ int main(){
   for(int min=0;min<1440;min++)assert(newYear(true,true,1,1,min/60,min%60)==(min<10));
   assert(!newYear(true,true,12,31,0,0) && !newYear(true,true,1,2,0,0));
   assert(!newYear(true,false,1,1,0,1) && !newYear(false,true,1,1,0,1));
-  Canvas c{};alarmIcon(c,0,true,false);assert(c.pixels[46*64+31]==0xfea421);
-  alarmIcon(c,900,true,true);assert(c.pixels[46*64+31]==0x679bc1);
+  Canvas c{};alarmIcon(c,0,true,false);assert(c.pixels[(floorY-9)*64+31]==0xfea421);
+  alarmIcon(c,900,true,true);assert(c.pixels[(floorY-9)*64+31]==0x679bc1);
+  for(int i=0;i<4096;i++)if(i/64<cityTop || i/64>=floorY)assert(!c.pixels[i]);
   int hits=0;
   for(unsigned n=0;n<25600;n++){
     int sample=alertSample(n,1);

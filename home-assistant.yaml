@@ -2,6 +2,12 @@ substitutions:
   clock_timezone: "Etc/UTC"  # Set your IANA time zone before compiling.
   brightness_mode: slider
   weather_entity: weather.forecast_home
+  # Optional inputs. Missing readings are omitted from the double-knock sequence.
+  indoor_co2_entity: sensor.clock_example_co2
+  indoor_temperature_entity: sensor.clock_example_temperature
+  indoor_humidity_entity: sensor.clock_example_humidity
+  co2_limit_entity: input_number.clock_example_co2_limit
+  takeoff_time: "millis()"
   # Change the display labels freely. The automation uses stable slot names.
   speaker_1: "Speaker 1"
   speaker_2: "Speaker 2"
@@ -10,10 +16,12 @@ substitutions:
 
 packages:
   clock: !include common/clock.yaml
+  matrix: !include common/panel64.yaml
   integration: !include common/ha.yaml
 
 esphome:
   name: crew64
+  friendly_name: SegmentCrew
 
 wifi:
   ssid: !secret wifi_ssid

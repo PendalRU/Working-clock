@@ -31,20 +31,30 @@ static void checkShift(int m,bool lively){
   }
   assert(__builtin_popcount(assigned)==(roles<4?roles:4));
   Pose prev[16]{};
-  bool trip[16]{},hasLoad[16]{};
+  bool trip[16]{},hasLoad[16]{},needsDepot[16]{};
   for(int t=0;t<end;t+=50){
-    for(int d=0;d<4;d++)assert(p.mask(d,t)==regular.mask(d,t));
+    for(int d=0;d<4;d++){
+      // Lively street teams may feed a different socket first. Keep
+      // the same bar count and never disturb a fixed segment.
+      unsigned mask=p.mask(d,t),other=regular.mask(d,t);
+      unsigned fixed=p.from.digits[d]&p.to.digits[d];
+      assert((mask&fixed)==fixed && !(mask&~(p.from.digits[d]|p.to.digits[d])));
+      assert(__builtin_popcount(mask)==__builtin_popcount(other));
+      if(!lively || t<p.begin || t>=turn)assert(mask==other);
+    }
     int count=0;
     Pose all[16]{};
     bool load[16]{};
     auto record=[&](int role,Pose a,bool bar){
+      needsDepot[role]|=bar;
+      if(bar && t>=p.begin-50 && t<=turn)assert(!a.emptyTrip);
       if(a.dancing)assert(p.owner[role] && a.feet==floorY && a.x==Plan::home(p.owner[role]-1));
       if(p.owner[role] && (t==0 || t==end-50))assert(a.dancing);
       if(t>0){
         auto b=prev[role];
         assert(abs(b.x-a.x)+abs(b.feet-a.feet)<=7);
         if((t<p.begin || t>turn) && hasLoad[role]!=(bar && !a.emptyTrip))
-          assert(a.x<0 || a.x>=64);
+          assert(a.x<-5 || a.x>68);  // All eleven pixels clear of the screen.
       }
       trip[role]|=a.x<-5 || a.x>68;
       prev[role]=a;hasLoad[role]=bar && !a.emptyTrip;
@@ -80,8 +90,8 @@ static void checkShift(int m,bool lively){
       for(int k=0;k<count;k++)if(all[k].feet>=49)assert(abs(all[k].x-Plan::home(i))>=6);
     }
   }
-  for(int i=0;i<p.count;++i)if(p.owner[i])
-    assert(trip[i]==bool(p.stock(i,0) || p.stock(i,end-1)));
+  for(int i=0;i<16;++i)if(p.owner[i])
+    assert(trip[i]==needsDepot[i]);
 }
 
 int main(){

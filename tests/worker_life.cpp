@@ -4,7 +4,7 @@
 #include <cstring>
 
 // Optional local reference check. Pass a quoted path to the saved header as
-// CREW_REFERENCE. The ordinary suite does not require a previous checkout.
+// CREW_REFERENCE. The ordinary suite does not require the private archive.
 #ifdef CREW_REFERENCE
 #define crew reference_clock
 #include CREW_REFERENCE
@@ -70,41 +70,48 @@ static View crossing(int minute,int day){
 }
 
 static void routes(){
-  int used[4]{};
+  int used[4][4]{},splitIn=0,splitOut=0,hourSplits=0;
   for(int m=0;m<1440;++m){
     View v=crossing(m,14);
-    Plan p(v);
+    Plan p(v),repeat(v);
     v.lively=false;
     Plan old(v);
-    const auto& lead=p.crew[0];
-    bool onlyMinutes=m%60!=59;
-    if(onlyMinutes)++used[int(lead.leftIn)*2+int(lead.leftOut)];
+    int fromLeft=0,toLeft=0;
     for(int i=0;i<p.count;++i){
       const auto& j=p.crew[i];
-      assert(!old.crew[i].leftIn && !old.crew[i].leftOut);
-      if(!onlyMinutes)assert(!j.leftIn && !j.leftOut);
-      else {
-        assert(j.leftIn==lead.leftIn && j.leftOut==lead.leftOut);
-        assert((p.pose(j,0).x<0)==j.leftIn);
-        assert((p.pose(j,end).x<0)==j.leftOut);
+      assert(old.crew[i].leftIn==(j.digit<2) && old.crew[i].leftOut==(j.digit<2));
+      assert((p.pose(j,0).x<0)==j.leftIn);
+      assert((p.pose(j,end).x<0)==j.leftOut);
+      assert(j.leftIn==repeat.crew[i].leftIn && j.leftOut==repeat.crew[i].leftOut);
+      ++used[j.level][2*j.leftIn+j.leftOut];
+      fromLeft+=j.leftIn;toLeft+=j.leftOut;
+      if(i && j.digit==p.crew[i-1].digit){
+        const auto& high=p.crew[i-1];
+        for(bool out:{false,true}){
+          assert(high.footAt[out]+14*Plan::stepMs<j.footAt[out]);
+        }
       }
       auto before=p.pose(j,turn-1),after=p.pose(j,turn);
       assert(before.x==after.x && before.feet==after.feet);
     }
+    if(fromLeft && fromLeft<p.count){++splitIn;if(m%60==59)++hourSplits;}
+    if(toLeft && toLeft<p.count)++splitOut;
     for(int i=0;i<p.total;++i){
       const auto& task=p.moves[i];
       if(task.porter<0)continue;
       auto before=p.porter(task,turn-1),after=p.porter(task,turn);
       assert(abs(before.x-after.x)<=1 && before.feet==after.feet);
-      if(onlyMinutes){
-        assert((p.porter(task,0).x<0)==lead.leftIn);
-        assert((p.porter(task,end).x<0)==lead.leftOut);
-      }
+      const auto& sides=p.queue[task.digit].side;
+      bool leftIn=p.porter(task,0).x<0,leftOut=p.porter(task,end).x<0;
+      assert(leftIn==(sides[0][task.porter]>0));
+      assert(leftOut==(sides[1][task.porter]>0));
+      ++used[2+task.porter][2*leftIn+leftOut];
     }
   }
-  for(int n:used)assert(n>200);
-  printf("Minute-only entrances/exits RR=%d RL=%d LR=%d LL=%d. Clock changes keep their two teams.\n",
-         used[0],used[1],used[2],used[3]);
+  for(auto& role:used)for(int n:role)assert(n>8);
+  assert(splitIn>400 && splitOut>400 && hourSplits>10);
+  printf("All four entry/exit pairs per role. Split arrivals %d, departures %d, hour changes %d.\n",
+         splitIn,splitOut,hourSplits);
 }
 
 static void timing(){
@@ -115,7 +122,20 @@ static void timing(){
     for(int i=0;i<p.count;++i){
       const auto& j=p.crew[i];
       auto at=p.wait(j);
-      assert(at.since<=p.begin-50 && at.until>=turn+200);
+      int due=p.firstTask(i);
+      assert(at.since<=due-50 && at.until>=turn+200);
+      if(p.count==1)assert(due-at.since<=270);
+      for(bool out:{false,true}){
+        int distance=abs(j.gate(out)-j.x())+floorY-j.feet();
+        int gate=j.footAt[out]-abs(j.gate(out)-j.x())*Plan::stepMs;
+        int ready=out?end-at.until:at.since;
+        assert(gate>=0 && ready-gate==distance*40);
+        for(int s=0;s<=distance;s++){
+          int tick=gate+s*40;
+          auto pose=p.pose(j,out?end-tick:tick);
+          assert(abs(pose.x-j.gate(out))+floorY-pose.feet==s);
+        }
+      }
       assert(p.pose(j,at.since).feet==j.feet());
       assert(p.pose(j,at.until).feet==j.feet());
       assert(p.pose(j,at.since-1).feet>j.feet());

@@ -1,0 +1,60 @@
+# Cast audio needs a Home Assistant automation. The visual alarm,
+# snooze and stop gestures also work with the network disconnected.
+select:
+  - platform: template
+    id: pocket_alarm_speaker
+    name: Google speaker
+    options: ['${speaker_1}', '${speaker_2}', '${speaker_3}', '${speaker_4}']
+    initial_option: '${speaker_1}'
+    icon: mdi:cast-audio
+    optimistic: true
+    restore_value: true
+    entity_category: config
+
+  - platform: template
+    name: Alarm output
+    id: pocket_alarm_output
+    options: ['Google speaker', 'Clock speaker']
+    initial_option: 'Google speaker'
+    icon: mdi:volume-source
+    optimistic: true
+    restore_value: true
+    entity_category: config
+
+text_sensor:
+  - platform: template
+    name: Alarm route
+    id: pocket_alarm_route
+    icon: mdi:cast-audio
+    entity_category: diagnostic
+    update_interval: never
+
+interval:
+  - interval: 10ms
+    then:
+      - lambda: |-
+          const float v=id(pocket_clock_volume).state;
+          pixel::alarm.audio(pixel::device.ticks(),
+            id(pocket_alarm_enabled).state && id(pocket_alarm_output).active_index().value_or(0)==1,
+            v>=0.f && v<=100.f ? int(v) : 0);
+  - interval: 200ms
+    then:
+      - lambda: |-
+          const auto stamp=id(wall).now();
+          const bool valid=stamp.is_valid() && stamp.year>=2025 && stamp.year<2100;
+          const uint32_t day=valid ? uint32_t(((stamp.year-2024)*13+stamp.month)*32+stamp.day_of_month):0;
+          auto &a=pixel::alarm;
+          const int scheduled=id(pocket_alarm_time).hour*60+id(pocket_alarm_time).minute;
+          const unsigned target=id(pocket_alarm_output).active_index().value_or(0)==1
+              ? 4 : id(pocket_alarm_speaker).active_index().value_or(0);
+          a.prime(valid,id(pocket_alarm_enabled).state,day,stamp.hour*60+stamp.minute,
+              scheduled,id(pocket_last_alarm));
+          if(a.tick(pixel::device.ticks(),id(pocket_alarm_enabled).state,valid,day,
+              stamp.day_of_week-1,stamp.hour*60+stamp.minute,
+              scheduled,
+              id(pocket_alarm_repeat).active_index().value_or(0),
+              target,id(pocket_last_alarm)))
+            id(pocket_alarm_enabled).turn_off();
+          const char *state=a.status(id(pocket_alarm_enabled).state,valid);
+          if(id(pocket_alarm_status).state!=state)id(pocket_alarm_status).publish_state(state);
+          if(id(pocket_alarm_route).state!=a.route())id(pocket_alarm_route).publish_state(a.route());

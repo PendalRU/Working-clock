@@ -1,0 +1,49 @@
+substitutions:
+  clock_timezone: "Etc/UTC"  # Set your IANA time zone before compiling.
+  brightness_mode: slider
+  weather_entity: weather.forecast_home
+  # Optional inputs. Missing readings are omitted from the double-knock sequence.
+  indoor_co2_entity: sensor.clock_example_co2
+  indoor_temperature_entity: sensor.clock_example_temperature
+  indoor_humidity_entity: sensor.clock_example_humidity
+  co2_limit_entity: input_number.clock_example_co2_limit
+  takeoff_time: "pixel::Schedule::liveTakeoff(millis())"
+  # Change the display labels freely. The automation uses stable slot names.
+  speaker_1: "Speaker 1"
+  speaker_2: "Speaker 2"
+  speaker_3: "Speaker 3"
+  speaker_4: "Speaker 4"
+
+packages:
+  clock: !include common/clock.yaml
+  layout: !include quad/panels.yaml
+  matrix: !include quad/display.yaml
+  integration: !include common/ha.yaml
+
+esphome:
+  name: crew128
+  friendly_name: SegmentCrew 128
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+# Require the API Noise key for encrypted application updates.
+ota:
+  - platform: esphome
+    port: 3232
+    encryption: {}
+    allow_partition_access: false
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+  reboot_timeout: 0s
+
+time:
+  - platform: homeassistant
+    id: ha_time
+    timezone: ${clock_timezone}
+    on_time_sync:
+      then:
+        - pcf85063.write_time: {id: wall_rtc}

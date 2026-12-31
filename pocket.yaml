@@ -1,0 +1,232 @@
+substitutions:
+  clock_timezone: "Etc/UTC"
+  weather_entity: weather.forecast_home
+  location_entity: zone.home
+  # Optional inputs. Keep the example names if you do not have these sensors.
+  indoor_co2_entity: sensor.clock_example_co2
+  indoor_temperature_entity: sensor.clock_example_temperature
+  indoor_humidity_entity: sensor.clock_example_humidity
+  co2_limit_entity: input_number.clock_example_co2_limit
+  mirror_status_entity: sensor.segmentcrew_now_showing
+  mirror_alarm_entity: time.segmentcrew_alarm_time
+  # Alarm routes always use the stable slot names Speaker 1 to Speaker 4.
+  speaker_1: "Speaker 1"
+  speaker_2: "Speaker 2"
+  speaker_3: "Speaker 3"
+  speaker_4: "Speaker 4"
+  weather_button: "Weather and air"
+
+packages:
+  display: !include pocket/display.yaml
+  city: !include pocket/city.yaml
+  schedule: !include pocket/schedule.yaml
+  controls: !include pocket/controls.yaml
+  alarm: !include pocket/alarm.yaml
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  reboot_timeout: 0s
+  power_save_mode: none
+api:
+  id: pocket_api
+  actions:
+    - action: flyover
+      variables:
+        origin: string
+        city: string
+        heading: int
+        paint: int
+      then:
+        - lambda: |-
+            auto &u=pixel::device;
+            if(u.active&&!u.preview&&!u.checking&&u.data.animate&&!pixel::alarm.ringing()&&!u.cityDemo&&!u.eventDemo)
+              u.cues.receiveFlight(pixel::Schedule::liveTakeoff(u.ticks()),origin.c_str(),city.c_str(),heading,paint);
+    - action: forecast
+      variables:
+        issued: int
+        slots: string
+      then:
+        - lambda: |-
+            if(!slots.empty())
+              crew::forecast::feed.receive(issued,{slots.c_str(),slots.size()},::time(nullptr));
+  encryption:
+    key: !secret api_encryption_key
+  reboot_timeout: 0s
+ota:
+  - platform: esphome
+    id: ota_local
+    port: 3232
+    encryption: {}
+    allow_partition_access: false
+time:
+  - platform: homeassistant
+    timezone: ${clock_timezone}
+    id: ha_time
+
+switch:
+  - platform: template
+    name: Air traffic
+    id: air_traffic
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+  - platform: template
+    name: Mirror LED alerts
+    id: mirror_alerts
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+text_sensor:
+  - platform: template
+    name: Forecast data
+    id: forecast_data
+    entity_category: diagnostic
+    update_interval: 5s
+    lambda: |-
+      char text[164];
+      crew::forecast::feed.page(::time(nullptr),ESPTime::from_epoch_local,id(home_lat).state,id(home_lon).state).summary(text,sizeof text);
+      return std::string(text);
+  - platform: homeassistant
+    id: shared_note
+    internal: true
+    entity_id: ${mirror_status_entity}
+    on_value:
+      - lambda: pixel::device.cues.receiveAlert(x.c_str(),pixel::device.ticks());
+  - platform: homeassistant
+    id: shared_alarm
+    internal: true
+    entity_id: ${mirror_alarm_entity}
+    on_value:
+      - lambda: pixel::device.cues.alarm(x.c_str());
+  - platform: homeassistant
+    id: outdoor_unit
+    entity_id: ${weather_entity}
+    attribute: temperature_unit
+    internal: true
+  - platform: homeassistant
+    id: wind_unit
+    entity_id: ${weather_entity}
+    attribute: wind_speed_unit
+    internal: true
+  - platform: homeassistant
+    id: local_conditions
+    entity_id: ${weather_entity}
+    internal: true
+sensor:
+  - platform: homeassistant
+    id: home_lat
+    entity_id: ${location_entity}
+    internal: true
+    attribute: latitude
+  - platform: homeassistant
+    id: home_lon
+    entity_id: ${location_entity}
+    internal: true
+    attribute: longitude
+  - platform: homeassistant
+    id: outside_temp
+    entity_id: ${weather_entity}
+    internal: true
+    attribute: temperature
+  - platform: homeassistant
+    id: indoor_ppm
+    entity_id: ${indoor_co2_entity}
+    internal: true
+    on_value:
+      then:
+        - lambda: pixel::co2.set(x,millis());
+  - platform: homeassistant
+    id: indoor_temperature
+    entity_id: ${indoor_temperature_entity}
+    internal: true
+    on_value:
+      then:
+        - lambda: pixel::temperature.set(x,millis());
+  - platform: homeassistant
+    id: indoor_rh
+    entity_id: ${indoor_humidity_entity}
+    internal: true
+    on_value:
+      then:
+        - lambda: pixel::rh.set(x,millis());
+  - platform: homeassistant
+    id: air_limit
+    entity_id: ${co2_limit_entity}
+    internal: true
+  - platform: homeassistant
+    id: wind_speed
+    entity_id: ${weather_entity}
+    attribute: wind_speed
+    internal: true
+  - platform: homeassistant
+    id: wind_bearing
+    entity_id: ${weather_entity}
+    attribute: wind_bearing
+    internal: true
+  - platform: homeassistant
+    id: cloud_cover
+    entity_id: ${weather_entity}
+    attribute: cloud_coverage
+    internal: true
+
+interval:
+  - interval: 6ms
+    then:
+      - lambda: |-
+          auto &unit = pixel::device;
+          unit.touch.setSensitivity(id(sensitivity).active_index().value_or(1));
+          const auto stamp=id(wall).now();
+          const bool night=id(auto_night).state&&stamp.is_valid()&&pixel::Controls::nightTime(
+            stamp.hour*60+stamp.minute,60*id(night_start).hour+id(night_start).minute,
+            60*id(night_end).hour+id(night_end).minute);
+          unit.lightScale=night?id(night_level).state:id(day_level).state;
+          unit.flip=id(orientation).active_index().value_or(0)!=0;
+          unit.expire(unit.ticks());
+          if(unit.effect<4&&id(effects).active_index().value_or(0)!=size_t(unit.effect))
+            id(effects).publish_state(size_t(unit.effect));
+          if(!unit.cityDemo&&id(city_preview).active_index().value_or(0))id(city_preview).publish_state(size_t(0));
+          if(!unit.eventDemo&&id(event_preview).active_index().value_or(0))id(event_preview).publish_state(size_t(0));
+          if(!unit.due(id(screen_on).state)){
+            if(!unit.active){
+              const char *status=unit.displayOK?"Off":"LCD error";
+              if(id(showing).state!=status)id(showing).publish_state(status);
+            }
+            return;
+          }
+          unit.celestial=id(sun_moon).state;
+          unit.windows=id(windows_on).state;
+          unit.lamps=id(lamps_on).state;
+          unit.season=id(seasons).state;
+          unit.traffic=id(traffic).state;
+          unit.rare=id(rare).state;
+          unit.van=id(van_on).state;
+          unit.truck=id(truck_on).state;
+          unit.fireworks=id(fireworks_on).state;
+          unit.dance=id(music_dance).state;
+          unit.lively=id(worker_style).active_index().value_or(1)!=0;
+          unit.alerts=id(alerts_on).state;
+          unit.alertSeconds=int(id(notice_length).state);
+          unit.localHour=id(pocket_alarm_time).hour;
+          unit.localMinute=id(pocket_alarm_time).minute;
+          auto &d=unit.data;
+          d.lat=id(home_lat).state;
+          d.lon=id(home_lon).state;
+          d.online=id(pocket_api).is_connected();
+          d.temp=d.online?id(outside_temp).state:NAN;
+          if(id(outdoor_unit).state=="°F")d.temp=(d.temp-32.f)*5.f/9.f;
+          const float threshold=id(air_limit).state;
+          d.limit=d.online&&threshold>=400&&threshold<=5000?int(threshold):-1;
+          d.condition=d.online?std::string_view(id(local_conditions).state.c_str()):std::string_view();
+          d.wind=d.online?pixel::kmh(id(wind_speed).state,id(wind_unit).state.c_str()):NAN;
+          d.windDir=id(wind_bearing).state;
+          d.cover=d.online?id(cloud_cover).state:0;
+          unit.cues.mirror=id(mirror_alerts).state&&id(alerts_on).state;
+          unit.cues.airTraffic=id(air_traffic).state;
+          d.weather=id(weather_on).state;
+          d.animate=id(animation_on).state;
+          d.visitors=id(visitors_on).state;
+          d.seconds=id(seconds_on).state;
+          d.duration=int(id(duration_weather).state);
+          const char *state=unit.draw(ESPTime::from_epoch_local);
+          if(!unit.cues.choice && id(scene_preview).active_index().value_or(0))
+            id(scene_preview).publish_state(size_t(0));
+          if(id(showing).state!=state)id(showing).publish_state(state);

@@ -27,11 +27,11 @@ inline Ink illuminate(Ink bg, Ink color, float coverage) {
 template<class DrawSky>
 inline void lights(Canvas& c, uint32_t ms, float beat, float fade, unsigned serial,
                    DrawSky&& background) {
-  // At this point only numbers and the colon occupy rows 11..40. Preserve
+  // At this point only numbers and the colon occupy rows 10..36. Preserve
   // their silhouette separately so weather and overlapping beams can mix.
   uint32_t face[64]{};
-  if(fade>0)for(int y=11;y<=40;++y)for(int x=0;x<64;++x)
-    if(c.pixels[64*y+x])face[x]|=1u<<(y-11);
+  if(fade>0)for(int y=digitTop;y<cityTop;++y)for(int x=0;x<64;++x)
+    if(c.pixels[64*y+x])face[x]|=1u<<(y-digitTop);
   background(c);
   constexpr Ink colors[]={0x26efec,0xff51ab,0xffb52c,0x5987ff,0xb374ff,0x53ffab};
   constexpr int sources[]={3,14,30,49,60};
@@ -56,9 +56,9 @@ inline void lights(Canvas& c, uint32_t ms, float beat, float fade, unsigned seri
       int y=y0-h;
       float center=x0+slope*h, radius=1.6f+.13f*h;
       float v=h/tall, level=gain*(1.f-v*v);
-      if(y<=40)level*=.77f;
+      if(y<cityTop)level*=.77f;
       for(int x=int(ceilf(center-radius));x<=int(center+radius);++x) {
-        if(unsigned(x)>=64 || (y<=40 && (face[x]&(1u<<(y-11)))))continue;
+        if(unsigned(x)>=64 || (y<cityTop && (face[x]&(1u<<(y-digitTop)))))continue;
         float u=fabsf(x-center)/radius;
         if(u>=1.f)continue;
         auto& dst=c.pixels[64*y+x];
@@ -73,7 +73,7 @@ inline void lights(Canvas& c, uint32_t ms, float beat, float fade, unsigned seri
     float depth=phase<4?.92f:phase<8?.61f:.4f;
     auto color=Canvas::blend(colors[(b/3)%6],colors[(serial+unsigned(b/3))%6],pulse);
     for(int j=top+1;j<floorY;j+=3) {
-      Ink& pixel=c.pixels[64*j+4*b+1+(j+b)%2];
+      Ink& pixel=c.pixels[64*j+windowX(b,j)];
       pixel=illuminate(pixel,color,fade*(.07f+pulse*depth));
     }
   }
@@ -145,7 +145,7 @@ inline void shell(Canvas& c,uint32_t n,int age) {
   const uint32_t seed=seedFor(n);
   constexpr int lanes[]={7,41,22,56};
   int x=lanes[n%4]+int(seed%3)-1;
-  int y=((seed&16u)?20:32)+int((seed>>5)%3);
+  int y=((seed&16u)?offY[1]:offY[2])-1+int((seed>>5)%3);
   int dx=6+int((seed>>11)%8);
   if(x>32)dx=-dx;
   int climb=850+int((seed>>7)%220);
@@ -160,7 +160,7 @@ inline void shell(Canvas& c,uint32_t n,int age) {
       if(elapsed<0 || elapsed>=climb) continue;
       float u=float(elapsed)/climb;
       int px=x+int(lroundf(dx*(1-u)));
-      int py=mix(45,y,u*(1.68f-.68f*u));
+      int py=mix(floorY-10,y,u*(1.68f-.68f*u));
       skyPixel(c,px,py,shade(i?palette[1]:0xffde90,240-29*i));
     }
   }

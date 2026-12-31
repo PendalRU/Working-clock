@@ -5,7 +5,7 @@ namespace crew {
 inline void alarmIcon(Canvas& c,uint32_t elapsed,bool animated,bool snooze){
   // A swinging brass bell under the digits. Keep the date and time visible.
   float a=animated&&!snooze?sinf(float(elapsed%760)*.00826735f):0.f;
-  int x=31+int(lroundf(2*a)), y=43;
+  int x=31+int(lroundf(2*a)), y=floorY-12;
   c.box(x-1,y,3,2,0xffd982);
   for(int j=0;j<7;j++){
     int half=j==0?2:j<3?3:j<6?4:5;

@@ -1,0 +1,209 @@
+output:
+  - platform: template
+    type: float
+    id: hr
+    write_action:
+      - lambda: pixel::device.tints[0] = state;
+  - platform: template
+    type: float
+    id: hg
+    write_action:
+      - lambda: pixel::device.tints[1] = state;
+  - platform: template
+    type: float
+    id: hb
+    write_action:
+      - lambda: pixel::device.tints[2] = state;
+  - platform: template
+    type: float
+    id: mr
+    write_action:
+      - lambda: pixel::device.tints[3] = state;
+  - platform: template
+    type: float
+    id: mg
+    write_action:
+      - lambda: pixel::device.tints[4] = state;
+  - platform: template
+    type: float
+    id: mb
+    write_action:
+      - lambda: pixel::device.tints[5] = state;
+light:
+  - platform: rgb
+    id: hours_tint
+    name: Hours
+    icon: mdi:clock-time-three
+    red: hr
+    green: hg
+    blue: hb
+    gamma_correct: 1.0
+    default_transition_length: 250ms
+    restore_mode: RESTORE_DEFAULT_ON
+    initial_state:
+      color_mode: RGB
+      brightness: 100%
+      red: 65.49%
+      green: 87.45%
+      blue: 97.25%
+  - platform: rgb
+    id: minutes_tint
+    name: Minutes
+    icon: mdi:clock-time-six
+    red: mr
+    green: mg
+    blue: mb
+    gamma_correct: 1.0
+    default_transition_length: 250ms
+    restore_mode: RESTORE_DEFAULT_ON
+    initial_state:
+      color_mode: RGB
+      brightness: 100%
+      red: 100%
+      green: 74.51%
+      blue: 33.73%
+number:
+  - platform: template
+    id: day_level
+    name: Brightness
+    unit_of_measurement: "%"
+    min_value: 0.1
+    max_value: 100
+    step: 0.1
+    initial_value: 100
+    optimistic: true
+    restore_value: true
+  - platform: template
+    id: night_level
+    name: Night brightness
+    unit_of_measurement: "%"
+    min_value: 0.1
+    max_value: 100
+    step: 0.1
+    initial_value: 4
+    optimistic: true
+    restore_value: true
+datetime:
+  - platform: template
+    id: night_start
+    type: time
+    name: Night start
+    optimistic: true
+    restore_value: true
+    initial_value: "22:00:00"
+  - platform: template
+    id: night_end
+    type: time
+    name: Night end
+    optimistic: true
+    restore_value: true
+    initial_value: "08:00:00"
+switch:
+  - platform: template
+    id: auto_night
+    name: Auto night
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+  - platform: template
+    id: sun_moon
+    name: Sun and Moon
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+  - platform: template
+    id: seasons
+    name: Seasonal trees
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+  - platform: template
+    id: traffic
+    name: Street traffic
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+  - platform: template
+    id: rare
+    name: Rare visitors
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+  - platform: template
+    id: windows_on
+    name: Window lights
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+  - platform: template
+    id: lamps_on
+    name: Work lights
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+  - platform: template
+    id: fireworks_on
+    name: New Year fireworks
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+globals:
+  - id: last_weather
+    type: int
+    restore_value: true
+    initial_value: '0'
+select:
+  - platform: template
+    id: orientation
+    name: Rotation
+    options: ["0°","180°"]
+    initial_option: '0°'
+    optimistic: true
+    restore_value: true
+  - platform: template
+    id: worker_style
+    name: Worker style
+    options: ["Classic","Lively"]
+    initial_option: 'Lively'
+    optimistic: true
+    restore_value: true
+  - platform: template
+    id: sensitivity
+    name: Touch sensitivity
+    options: ["Light","Normal","Firm","Off"]
+    initial_option: 'Normal'
+    optimistic: true
+    restore_value: true
+  - platform: template
+    id: effects
+    name: Weather effects
+    options: ['Auto','Off','Clouds only','Precipitation only','Rain (30s)','Snow (30s)']
+    initial_option: 'Auto'
+    optimistic: true
+    set_action:
+      - lambda: |-
+          int effect=id(effects).index_of(x).value_or(0);
+          if(effect<4)id(last_weather)=effect;
+          pixel::device.skyEffect(effect,pixel::device.ticks());
+  - platform: template
+    id: city_preview
+    name: City preview
+    options: ['Live','Taxi','Bus','Bicycle','UFO','Dinosaur','Spring','Autumn','Sunrise','Sunset','Moonrise','Next alarm','${weather_button}','Birds']
+    initial_option: 'Live'
+    optimistic: true
+    set_action:
+      - lambda: pixel::device.testCity(id(city_preview).index_of(x).value_or(0),pixel::device.ticks());
+  - platform: template
+    id: event_preview
+    name: Event preview
+    options: ['Live','Hot air balloon','Shooting star','Meteor shower','Flock','Dropping a new bar','Dropping a removed bar','Wind and lights','Service van','Download truck','Nyan Cat','Godzilla vs Kong']
+    initial_option: 'Live'
+    optimistic: true
+    set_action:
+      - lambda: pixel::device.testEvent(id(event_preview).index_of(x).value_or(0),pixel::device.ticks());
+sensor:
+  - platform: wifi_signal
+    name: WiFi signal
+    update_interval: 30s
+text_sensor:
+  - platform: template
+    name: Sky position
+    update_interval: 30s
+    lambda: |-
+      auto &sky=pixel::device.sky;
+      if(!sky.valid)return std::string("Waiting for location");
+      char line[60];
+      snprintf(line,sizeof(line),"Sun %.1f° / Moon %.1f°",sky.sun.altitude,sky.moon.altitude);
+      return std::string(line);

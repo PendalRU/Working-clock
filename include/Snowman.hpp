@@ -13,7 +13,7 @@ struct Stage {
   static constexpr Ink coal=0x162339,carrot=0xff7224,wool=0xf9384b;
   int screenX(int x) const {return center+dir*x;}
   void pixel(int x,int y,Ink ink) const {
-    if(y>=41 && y<=floorY)c.dot(screenX(x),y,ink);
+    if(y>=cityTop && y<=floorY)c.dot(screenX(x),y,ink);
   }
   void row(int x,int y,int length,Ink ink) const {
     for(int i=0;i<length;++i)pixel(x+i,y,ink);
@@ -55,9 +55,9 @@ struct Stage {
     // The second ball starts on the pavement, then rises in the worker's
     // hands before being set on top of the base.
     int hx=mix(-6,0,ease(progress(t,4330,5090)));
-    int hy=mix(53,46,ease(progress(t,3830,4570)))+sink;
+    int hy=mix(floorY-2,floorY-9,ease(progress(t,3830,4570)))+sink;
     if(t<3760){
-      ball(hx,54,1);
+      ball(hx,floorY-1,1);
       return;
     }
     ball(hx,hy,2);
@@ -106,26 +106,27 @@ struct Stage {
       }
     }
   }
-  void builder(int t,int x) const {
+  void builder(int t,int x,bool lively) const {
     if(t>=10500)return;
     int pos=x-7;
     bool leaving=t>=8410;
     int face=leaving?-dir:dir;
     int step=(t/140)%2?1:-1;
-    int reachY=52;
+    int reachY=floorY-3;
     if(t>=2800 && t<3500)pos=mix(-7,-11,progress(t,2800,3500));
     if(t>=3500 && t<5090){
       pos=mix(-11,-7,ease(progress(t,4330,5090)));
-      reachY=mix(53,46,ease(progress(t,3830,4570)));
+      reachY=mix(floorY-2,floorY-9,ease(progress(t,3830,4570)));
     }
-    if(t>=5090 && t<6580)reachY=t>=5940 && t<6360?47:46;
-    if(t>=6580 && t<7250)reachY=49;
-    if(t>=7250 && t<7950)reachY=mix(48,44,progress(t,7250,7500));
+    if(t>=5090 && t<6580)reachY=floorY-9+(t>=5940 && t<6360);
+    if(t>=6580 && t<7250)reachY=floorY-6;
+    if(t>=7250 && t<7950)reachY=mix(floorY-7,floorY-11,progress(t,7250,7500));
     if(leaving)pos=mix(-7,-39,progress(t,8410,10500));
     bool touch=t<2800 || (t>=3500 && t<7950);
     if(!touch && !leaving)step=0;
     if(t>=3500 && touch)step=-dir;
-    c.worker(screenX(pos),floorY,face,step,false,false);
+    c.worker(screenX(pos),floorY,face,step,false,false,Gesture::Still,false,Persona::Builder,
+             {},lively && (t<2800 || leaving),touch?dir:0);
     if(touch){
       c.reach(screenX(pos),floorY,dir,reachY);
       if(t>=3500 && t<7950)pixel(pos+4,reachY,0xffefd7);
@@ -144,6 +145,6 @@ inline void drawSnowman(Canvas& c,const View& v,uint32_t townMs){
   winter::Stage stage{c,left?1:-1,left?31:32};
   int x=mix(-36,0,progress(t,0,2800));
   stage.friendAt(t,x);
-  stage.builder(t,x);
+  stage.builder(t,x,v.lively);
 }
 } // namespace crew

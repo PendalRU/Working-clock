@@ -1,0 +1,67 @@
+globals:
+  - id: pocket_last_alarm
+    type: uint32_t
+    restore_value: true
+    initial_value: '0'
+
+datetime:
+  - platform: template
+    type: time
+    id: pocket_alarm_time
+    name: Alarm time
+    icon: mdi:alarm
+    optimistic: true
+    restore_value: true
+    initial_value: "07:00:00"
+
+switch:
+  - platform: template
+    id: pocket_alarm_enabled
+    name: Alarm enabled
+    icon: mdi:alarm
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+
+select:
+  - platform: template
+    id: pocket_alarm_repeat
+    name: Alarm repeat
+    options: ['Once', 'Every day', 'Weekdays', 'Weekends']
+    initial_option: 'Once'
+    icon: mdi:calendar-clock
+    optimistic: true
+    restore_value: true
+    entity_category: config
+
+number:
+  - platform: template
+    id: pocket_clock_volume
+    name: Clock volume
+    icon: mdi:volume-medium
+    min_value: 0
+    max_value: 100
+    step: 1
+    unit_of_measurement: "%"
+    initial_value: 15
+    optimistic: true
+    restore_value: true
+    entity_category: config
+
+button:
+  - platform: template
+    name: Snooze 9 min
+    icon: mdi:alarm-snooze
+    on_press:
+      - lambda: pixel::alarm.snooze(pixel::device.ticks());
+  - platform: template
+    name: Stop alarm
+    icon: mdi:alarm-off
+    on_press:
+      - lambda: pixel::alarm.stop();
+
+text_sensor:
+  - platform: template
+    name: Alarm state
+    id: pocket_alarm_status
+    icon: mdi:alarm-check
+    update_interval: never

@@ -1,0 +1,69 @@
+# All directions are viewed from the LEDs. Indices in this file are
+# consumed by QuadLayout.hpp. Keep labels and positions in sync.
+select:
+  - platform: template
+    name: First panel
+    id: chain_first
+    options: ['Top left', 'Top right', 'Bottom right', 'Bottom left']
+    initial_option: 'Top left'
+    optimistic: true
+    restore_value: true
+    entity_category: config
+    icon: mdi:view-grid-outline
+  - platform: template
+    name: Chain direction
+    id: chain_direction
+    options: ['Clockwise', 'Counterclockwise']
+    initial_option: 'Clockwise'
+    optimistic: true
+    restore_value: true
+    entity_category: config
+    icon: mdi:rotate-3d-variant
+  - platform: template
+    name: Panel 1 rotation
+    id: turn_panel_1
+    options: &turns ['0°', '90°', '180°', '270°']
+    initial_option: '0°'
+    optimistic: true
+    restore_value: true
+    entity_category: config
+    icon: mdi:rotate-right
+  - platform: template
+    name: Panel 2 rotation
+    id: turn_panel_2
+    options: *turns
+    initial_option: '0°'
+    optimistic: true
+    restore_value: true
+    entity_category: config
+    icon: mdi:rotate-right
+  - platform: template
+    name: Panel 3 rotation
+    id: turn_panel_3
+    options: *turns
+    initial_option: '0°'
+    optimistic: true
+    restore_value: true
+    entity_category: config
+    icon: mdi:rotate-right
+  - platform: template
+    name: Panel 4 rotation
+    id: turn_panel_4
+    options: *turns
+    initial_option: '0°'
+    optimistic: true
+    restore_value: true
+    entity_category: config
+    icon: mdi:rotate-right
+
+switch:
+  - platform: template
+    name: Panel test
+    id: panel_test
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    entity_category: config
+    icon: mdi:test-pattern
+    turn_on_action:
+      - delay: 5min
+      - switch.turn_off: panel_test

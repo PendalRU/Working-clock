@@ -1,0 +1,103 @@
+# Pocket Crew controls for Home Assistant.
+api:
+  actions:
+    - action: city_status
+      variables:
+        down: int
+        progress: int
+      then:
+        - lambda: pixel::device.cues.status(down,progress,pixel::device.ticks());
+    - action: music_gate
+      variables:
+        mode: int
+      then:
+        - lambda: pixel::device.music(mode,pixel::device.ticks());
+    - action: notice
+      variables:
+        code: int
+      then:
+        - lambda: |-
+            if(code==0)pixel::device.clearAir();
+            else if(id(alerts_on).state && id(screen_on).state && code>=1 && code<=9){
+              if((code==crew::Washing&&!id(wash_start).state)||
+                 (code==crew::DryerDone&&!id(dryer_end).state)||
+                 (code==crew::DoorOpen&&!id(open_door).state))return;
+              pixel::device.alert(code,pixel::device.ticks());
+            }
+number:
+  - platform: template
+    id: notice_length
+    name: Alert duration
+    unit_of_measurement: "s"
+    min_value: 5
+    max_value: 30
+    step: 1
+    initial_value: 12
+    optimistic: true
+    restore_value: true
+switch:
+  - platform: template
+    id: van_on
+    name: Service van
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+  - platform: template
+    id: truck_on
+    name: Download truck
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+  - platform: template
+    id: music_dance
+    name: Music dance
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+  - platform: template
+    id: alerts_on
+    name: Alerts
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+  - platform: template
+    id: wash_start
+    name: Show wash start
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+  - platform: template
+    id: dryer_end
+    name: Show dryer finish
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+  - platform: template
+    id: open_door
+    name: Show open door
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+button:
+  - platform: template
+    name: Dismiss alerts
+    on_press:
+      - lambda: pixel::device.dismiss();
+  - platform: template
+    name: Clear air alerts
+    on_press:
+      - lambda: pixel::device.clearAir();
+  - platform: template
+    name: Air check
+    on_press:
+      - lambda: pixel::device.airOnly();
+text_sensor:
+  - platform: template
+    name: Server activity
+    update_interval: 5s
+    lambda: |-
+      char text[65];
+      pixel::device.cues.summary(text,sizeof(text),pixel::device.ticks());
+      return std::string(text);
+  - platform: template
+    name: Weather data
+    update_interval: 15s
+    lambda: |-
+      auto &d=pixel::device.data;
+      if(!d.online||!std::isfinite(d.temp))return std::string("Waiting for weather");
+      char line[100];
+      snprintf(line,sizeof(line),"%s / %.1f °C / %.0f km/h / %.0f%% clouds",id(local_conditions).state.c_str(),d.temp,d.wind,d.cover);
+      return std::string(line);

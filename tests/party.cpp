@@ -27,17 +27,17 @@ int main() {
     if(ms>2000) {
       assert(different(base,beat)>160);
       int hands=0,helmets=0;
-      for(int y=41;y<=floorY;++y)for(int x=0;x<64;++x) {
+      for(int y=cityTop;y<=floorY;++y)for(int x=0;x<64;++x) {
         Ink color=beat.pixels[64*y+x];
         if(color==0xffeb7a)++helmets;
-        if(color==0xfff1d6 && y<47)++hands;
+        if(color==0xfff1d6 && y<floorY-8)++hands;
       }
       assert(helmets==16);
       if(hands)++peaks;
     }
     for(int i=0;i<4096;++i) {
       int y=i/64;
-      if(y<11 || y>floorY || (y<=40 && base.pixels[i])) {
+      if(y<11 || y>floorY || (y<cityTop && base.pixels[i])) {
         assert(beat.pixels[i]==base.pixels[i]);
       }
     }

@@ -23,6 +23,8 @@ static int checkFrame(const Canvas& base, Weather mode, uint32_t ms) {
 }
 
 int main() {
+  assert(sky::fall(0,true)==cityTop-4 && sky::fall(0,false)==10);
+  assert(sky::fall(65535,true)==floorY+2 && sky::fall(65535,false)==floorY+2);
   constexpr Weather modes[]={Weather::Rain,Weather::Downpour,Weather::Snow,
     Weather::Sleet,Weather::Lightning,Weather::Fog,Weather::DryStorm};
   View v;

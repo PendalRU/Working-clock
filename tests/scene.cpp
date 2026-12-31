@@ -79,12 +79,13 @@ static void checkFaces(const View& v) {
     assert(!(used[j.digit]&(1<<j.level)));
     used[j.digit]|=1<<j.level;
     assert(p.workers[j.digit][j.level]==i);
-    assert(p.pose(j,p.begin).feet==j.feet() && p.pose(j,turn).feet==j.feet());
+    // Independent jobs can begin while another worker is on the way.
+    assert(p.pose(j,p.firstTask(i)).feet==j.feet() && p.pose(j,turn).feet==j.feet());
     assert(p.pose(j,0).x<-3 || p.pose(j,0).x>66);
     if(i && p.crew[i-1].digit==j.digit){
       const auto& leader=p.crew[i-1];
       assert(leader.level==0 && j.level==1 && leader.x()==j.x());
-      assert(leader.walk()<j.walk());
+      for(bool out:{false,true})assert(leader.footAt[out]+14*Plan::stepMs<j.footAt[out]);
       assert(leader.feet()+15<=j.feet());
     }
   }
@@ -109,8 +110,9 @@ static void checkFaces(const View& v) {
         if(ratio==17 || ratio==83)assert(left.feet<floorY && left.feet>giver.feet());
         if(ratio==50){
           View mid=v;mid.phase=t;Canvas frame;frame.draw(mid);
-          for(int x=27;x<=37;++x)assert(frame.pixels[50*64+x]);
-          assert(frame.pixels[50*64+27]==0xfff2d3 && frame.pixels[50*64+36]==0xfff2d3);
+          constexpr int row=(floorY-5)*64;
+          for(int x=27;x<=37;++x)assert(frame.pixels[row+x]);
+          assert(frame.pixels[row+27]==0xfff2d3 && frame.pixels[row+36]==0xfff2d3);
         }
       }
     }
@@ -118,6 +120,15 @@ static void checkFaces(const View& v) {
       assert(m.spare() && m.porter<p.helpers[d] && (used[d]&2));
       assert(!(porters[d]&(1<<m.porter)));
       porters[d]|=1<<m.porter;
+      const auto& lower=p.crew[p.workers[d][1]];
+      View relay=v;
+      relay.phase=m.start+(m.stop-m.start)*(m.supply()?19:81)/100;
+      assert(p.pose(lower,relay.phase).feet==lower.feet()+3);
+      Canvas frame;frame.draw(relay);
+      int hand=lower.x()+4*m.side();
+      assert(frame.pixels[(floorY-16)*64+hand]==0xfff2d3);
+      assert(frame.pixels[(floorY-7)*64+hand]==0xfff2d3);
+      for(int y=floorY-17;y<=floorY-7;++y)assert(frame.pixels[y*64+hand+m.side()]);
     }
     if(m.src>=0) {
       assert(tier(m.src)==p.crew[m.giver].level);
@@ -137,7 +148,7 @@ static void checkFaces(const View& v) {
       assert(m.src>=0 && m.dst>=0 && used[d]==3);
       View mid=v;mid.phase=(m.start+m.stop)/2;
       Canvas f; f.draw(mid);
-      int shift=p.crew[m.giver].high?4:0;
+      int shift=p.crew[m.giver].high?6:4;
       auto pixel=[&](int side,int row){return f.pixels[64*(row-shift)+digitX[d]+6+m.side()*side];};
       // The upper worker steps down, the lower one climbs up. They share
       // the bar briefly, without overlapping or carrying any spare stock.
@@ -165,14 +176,27 @@ static void checkFaces(const View& v) {
     assert(removed[d]==(a.digits[d]&~b.digits[d]));
     assert(added[d]==(b.digits[d]&~a.digits[d]));
   }
-  // Test all screen frames and every distinct travel position, even on
-  // fast approaches where the workers advance by two pixels per frame.
+  // Check all screen frames plus both sides of each travel step, even
+  // when independent arrivals fall in between two screen refreshes.
   for(int t=0;t<=end;t+=50)checkFrame(p,t);
-  for(int s=0;s<=p.span;++s){
-    int delay=p.bridges?0:early, duration=p.begin-delay-50;
-    int tick=(s*duration+p.span-1)/p.span;
-    checkFrame(p,tick+delay);
-    checkFrame(p,end-(tick*(end-turn-200)+duration-1)/duration);
+  for(bool out:{false,true}){
+    auto travel=[&](int foot,int x,int side,int climb){
+      for(int s=-abs(x-(side>0?-8:71));s<=climb;++s){
+        int t=foot+s*Plan::stepMs;
+        assert(t>=0 && t<=(out?end-turn:turn));
+        checkFrame(p,out?end-t:t);
+        if(t)checkFrame(p,out?end-t+1:t-1);
+      }
+    };
+    for(int i=0;i<p.count;i++){
+      const auto& j=p.crew[i];
+      travel(j.footAt[out],j.x(),j.side(out),floorY-j.feet());
+    }
+    for(int d=0;d<4;d++)for(int k=0;k<p.helpers[d];k++){
+      auto& q=p.queue[d];
+      int x=Plan::home(d)+(p.queueAdvance(d,out?end:0)-k*queueGap)*q.step;
+      travel(q.footAt[out],x,q.side[out][k],0);
+    }
   }
 }
 static void checkTransparency() {
@@ -201,12 +225,19 @@ static void checkTransparency() {
   }
   puts("72 worker silhouettes verified over a patterned background, including both edges");
 }
+static bool clearHeader(const Canvas& expected,const Canvas& actual) {
+  for(int i=0;i<digitTop*64;++i)if(expected.pixels[i]!=actual.pixels[i]){
+    // The top bar can produce an installation spark one row above its bevel.
+    if(i/64!=digitTop-1 || actual.pixels[i]!=0xfff49e)return false;
+  }
+  return true;
+}
 static void checkCalendar(){
   Canvas expected,actual;
   const Clock sun={20,59,59,27,12,0};
   expected.calendar(sun);
   const auto same=[&](){
-    return std::equal(expected.pixels,expected.pixels+64*12,actual.pixels);
+    return clearHeader(expected,actual);
   };
   for(int ms=0;ms<demoLength;ms+=50){
     View v;demo(v,ms,&sun);actual.draw(v);
@@ -225,7 +256,7 @@ static void checkCalendar(){
   assert(v.live.dow==1 && v.live.day==28);
   expected=Canvas{};expected.calendar({0,0,0,28,12,1});assert(same());
   demo(v,0);actual.draw(v);assert(!same() && v.live.day==0);
-  puts("Calendar stable across all preview frames, 60 real seconds and local midnight OK");
+  puts("Calendar stable across all preview frames, 60 real seconds and Prague midnight OK");
 }
 static void checkCity() {
   Canvas base,other;
@@ -235,13 +266,15 @@ static void checkCity() {
   for(unsigned ms=100;ms<=120000;ms+=100) {
     v.townMs=ms;other.draw(v);
     for(int i=0;i<4096;++i)if(base.pixels[i]!=other.pixels[i]){
-      int row=i/64;
-      assert(row>=46 && row<55);
+      int row=i/64,b=(i%64)/4;
+      int firstRoom=floorY+2-skylineHeights[b];
+      assert(row>=firstRoom && row<floorY && (row-firstRoom)%3==0);
+      assert(i%64==windowX(b,row));
       if(!seen[i]){seen[i]=true;++first;}
       if((base.pixels[i]>>16)>120 && (other.pixels[i]>>16)<40)++last;
     }
   }
-  assert(first==29 && last>0);
+  assert(first==40 && last>0);
   printf("%d windows confirmed with independent light cycles\n",first);
 }
 static void checkContrast() {
@@ -256,7 +289,7 @@ static void checkContrast() {
     auto level=brightness(n/10.f);
     Ink last=0;
     for(int b=0;b<16;++b) {
-      Ink current=slots(level.apply(town.pixels[64*floorY+4*b]));
+      Ink current=slots(level.apply(town.pixels[64*(floorY-1)+4*b]));
       assert(current && current!=last);
       last=current;
     }
@@ -327,10 +360,19 @@ static void checkTeams(){
   v.before={12,29,59};v.after={12,30,0};
   Plan swap(v);assert(!swap.bridges && swap.total==2);
   for(int i=0;i<swap.total;++i)assert(!swap.moves[i].spare());
+  // Two ground runners at 19:09 -> 19:10. One waits at x=54, just
+  // beside the other ladder at x=56. The loaded runner must leave first.
+  View nearby;nearby.phase=0;
+  nearby.before={19,9,59,1,12,2};nearby.after={19,10,0,1,12,2};
+  checkFaces(nearby);
   for(int minute:{30,37}){
     v.before={12,minute,59};v.after={12,minute+1,0};
     Plan four(v);
     assert(four.total==4 && four.count==2 && four.helpers[3]==2);
+    if(minute==37){
+      assert(four.crew[0].feet()-11>offY[scene::A]+1);
+      assert(four.crew[1].feet()-four.crew[0].feet()>=17);
+    }
     for(int i=0;i<four.total;++i)assert(four.moves[i].supply()==(minute==37));
   }
   v.before={19,59,59};v.after={20,0,0};assert(Plan(v).count==8);
@@ -340,11 +382,61 @@ static void checkTeams(){
   assert(p.moves[0].src==scene::E && p.moves[0].dst==scene::C);
   v.before={12,38,59};v.after={12,39,0};assert(Plan(v).count==1);
   v.before={12,31,59};v.after={12,32,0};
-  Plan upward(v);assert(upward.count==2 && upward.moves[0].pass());
-  assert(upward.moves[0].giver==1 && upward.moves[0].taker==0);
+  Plan two(v);assert(two.count==2 && two.helpers[3]==1);
+  assert(two.moves[0].src==scene::C && !two.moves[0].pass());
+  assert(two.moves[0].dst==(two.crew[1].leftIn?scene::E:scene::D));
   v.before={12,34,59};v.after={12,35,0};
-  Plan downward(v);assert(downward.count==2 && downward.moves[0].pass());
-  assert(downward.moves[0].giver==0 && downward.moves[0].taker==1);
+  Plan five(v);assert(five.count==2 && five.total==2 && five.moves[0].toTop());
+  assert(five.moves[1].supply() && five.moves[1].dst==scene::D);
+  for(int n=0;n<10;++n)for(int day=1;day<=31;++day){
+    View job=v;job.before={12,20+n,59,day,12,2};job.after={12,21+n,0,day,12,2};
+    Plan p(job);
+    int passes=0;
+    for(int i=0;i<p.total;++i){
+      auto& m=p.moves[i];
+      if(m.pass()){
+        assert(m.src==scene::G && m.dst==scene::E && m.digit==3);
+        ++passes;
+      }
+      if(m.digit==3 && !m.spare() && n==6)
+        assert(p.crew[m.giver].leftIn?m.slide():m.middleTurn());
+    }
+    assert(!p.bridges && passes==(n==9));
+  }
+  for(int digit:{3,6})for(bool lively:{false,true})for(bool dancers:{false,true}){
+    View job=v;job.before.minute=20+digit;job.after.minute=21+digit;
+    job.lively=lively;job.performers=dancers;
+    Plan plan(job);
+    assert(plan.count==2 && !plan.bridges && plan.helpers[3]==(digit==6));
+    int discarded=0,direct=0,reused=0;
+    for(int i=0;i<plan.total;i++){
+      const auto& move=plan.moves[i];
+      assert(!move.pass() && !move.supply());
+      if(move.spare()){
+        discarded|=1<<move.src;
+        if(move.porter>=0)assert((move.src==scene::E || move.src==scene::D) && plan.crew[move.giver].level==1);
+      }else{
+        ++direct;
+        assert(plan.crew[move.giver].level==0);
+        assert(digit==3?move.topTurn():move.slide()||move.middleTurn());
+        reused|=1<<move.src;
+        job.phase=(move.start+move.stop)/2;
+        Canvas c;c.draw(job);
+        int cx=Plan::home(3);
+        if(move.slide()){
+          for(int y=offY[scene::B]-5;y<=offY[scene::B]+5;y++)assert(c.pixels[y*64+cx]==job.minute);
+        }else{
+          int pixels=0;
+          for(int y=offY[scene::A];y<=offY[scene::B]+5;y++)for(int x=cx-4;x<=cx+4;++x)
+            pixels+=c.pixels[y*64+x]==job.minute;
+          assert(pixels>=3);
+        }
+      }
+    }
+    assert(direct==1 && !(discarded&reused));
+    assert((discarded|reused)==(scene::masks[digit]&~scene::masks[digit+1]));
+  }
+  puts("Direct turns, slides and necessary handoffs for all ten transitions OK");
   v.before={20,59,59};v.after={21,0,0};
   v.minute=0;assert(Plan(v).count==2);
   v.hour=0;assert(Plan(v).count==0);
@@ -355,11 +447,12 @@ static void checkCarry(){
   // Compare to an installed bar, allowing gloves on the lower bevel.
   View v;v.before={17,59,59};v.after={18,0,0};v.phase=0;
   Plan p(v);
-  v.phase=p.begin-1;
-  Canvas frame,reference;frame.draw(v);
+  Canvas frame,reference;
   reference.segment(8,8,false,v.hour);
   int visible=0;
-  auto load=[&](Pose person){
+  auto load=[&](Pose person,int t){
+    v.phase=t;
+    frame.draw(v);
     ++visible;
     assert(person.x>=5 && person.x<=58);
     for(int y=-1;y<=1;++y)for(int dx=-5+abs(y);dx<=5-abs(y);++dx){
@@ -369,10 +462,18 @@ static void checkCarry(){
     }
   };
   for(int i=0;i<p.count;++i)
-    if(p.crew[i].digit==1 && p.stock(i,v.phase))load(p.pose(p.crew[i],v.phase));
+    if(p.crew[i].digit==1 && p.stock(i,0)){
+      auto t=p.wait(p.crew[i]).since;
+      assert(p.stock(i,t));
+      load(p.pose(p.crew[i],t),t);
+    }
   for(int i=0;i<p.total;++i){
     const auto& m=p.moves[i];
-    if(m.digit==1 && m.porter>=0)load(p.porter(m,v.phase));
+    if(m.digit==1 && m.porter>=0){
+      int t=p.queue[1].footAt[0];
+      assert(t<m.start && m.supply());
+      load(p.porter(m,t),t);
+    }
   }
   assert(visible==4);
 }
@@ -422,11 +523,16 @@ int main() {
     assert(v.after.minute==(i+1)%60 && v.after.hour==(i+1)/60%24);
     realTime(v,change,0,true,local);assert(v.phase==turn);checkFaces(v);
     assert(v.live.hour==v.after.hour && v.live.minute==v.after.minute);
-    for(int age:{-8000,-6850,-4200,-3500,-1750,-558,-1,0,500,1300,2570,4349,4350}) {
+    for(int age:{-8000,-6850,-4200,-3500,-1750,-558,-1,0,500,1300,2570,end-turn-1,end-turn}) {
       int64_t ms=change*1000+age;
       realTime(v,ms/1000,ms%1000,true,local);
-      assert(v.phase==(age==4350?-1:turn+age));f.draw(v);
-      assert(f.pixels[56*64+6]);
+      assert(v.phase==(age==end-turn?-1:turn+age));f.draw(v);
+      Canvas curb;
+      curb.pavement(v,v.horizon.sun.altitude);
+      for(int k=64*(floorY+1);k<4096;++k)assert(f.pixels[k] && f.pixels[k]==curb.pixels[k]);
+      assert((f.pixels[63*64+v.live.second+2]>>16)>=200);
+      Canvas header;header.calendar(v.live,v.outsideTemp);
+      assert(clearHeader(header,f));
     }
     realTime(v,change,0,false,local);
     assert(v.phase==-1);f.draw(v);
@@ -444,13 +550,33 @@ int main() {
       assert(v.after.hour==(season?2:3) && v.after.minute==0);
     }
   }
+  // When minutes are hidden the hourly crew has no exchange to make.
+  // Give the two ladders separate exits even with both porters present.
+  for(int day=1;day<=31;day++){
+    View v;v.before={9,59,59,day,3,2};v.after={10,0,0,day,3,2};v.phase=0;v.minute=0;
+    Plan p(v);
+    assert(!p.bridges && p.count==4 && p.helpers[0]==2);
+    for(int t=0;t<=end;t+=10)checkFrame(p,t);
+  }
   for(int ms=0;ms<demoLength;ms+=50){
     View v;demo(v,ms);f.draw(v);
     assert(v.demo && v.live.hour==(ms<1600+turn?20:21));
   }
   View v;v.live=v.before=v.after={23,58,14,9,4,0};v.showSeconds=false;
   v.hour=0;v.minute=0x40ff33;f.draw(v);
-  for(int y=12;y<40;++y) for(int x=0;x<34;++x)assert(f.pixels[y*64+x]==0);
-  assert(f.pixels[15*64+41]==v.minute && !f.pixels[61*64+16]);
-  puts("1440 minute boundaries, 18720 timed frames, 386 preview frames, DST, static digits, colors and dimming OK");
+  for(int y=digitTop;y<=cityTop;++y)for(int x=0;x<34;++x)assert(f.pixels[y*64+x]==0);
+  assert(f.pixels[11*64+41]==v.minute);
+  Canvas staticPaving;
+  for(int second=0;second<60;++second){
+    v.live.second=second;
+    v.secondMs=second*16;
+    staticPaving.draw(v);
+    for(int k=64*(floorY+1);k<4096;++k)
+      assert(f.pixels[k] && staticPaving.pixels[k]==f.pixels[k]);
+  }
+  v.hour=frost;v.before=v.live=v.after={18,58,14,9,4,0};f.draw(v);
+  assert(f.pixels[10*64+22] && f.pixels[36*64+22]);
+  assert(f.pixels[17*64+31] && f.pixels[29*64+31]);
+  assert(!f.pixels[37*64+22] && !f.pixels[9*64+22]);
+  printf("1440 minute boundaries, 18720 timed frames, %d preview frames, DST, static digits, colors and dimming OK\n",(demoLength+49)/50);
 }

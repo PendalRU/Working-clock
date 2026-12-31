@@ -1,0 +1,95 @@
+wifi:
+  networks: !include ../networks.yaml
+  ap:
+    ssid: "${setup_ap}"
+    password: !secret access_point_password
+    ap_timeout: 60s
+    manual_ip:
+      static_ip: 192.168.4.1
+      gateway: 192.168.4.1
+      subnet: 255.255.255.0
+
+# Updates require a local, encrypted ESPHome client. Keep browser upload off.
+ota:
+  - platform: esphome
+    port: 3232
+    encryption:
+      key: !secret ota_encryption_key
+    allow_partition_access: false
+
+web_server:
+  port: 80
+  version: 3
+  local: true
+  log: false
+  ota: false
+  auth:
+    type: digest
+    username: clock
+    password: !secret web_password
+
+# A pending edit never sets the RTC at boot. Apply it only on a button press.
+datetime:
+  - platform: template
+    type: datetime
+    id: manual_clock
+    name: Manual date and time
+    optimistic: true
+    initial_value: "2026-01-01 12:00:00"
+
+button:
+  - platform: template
+    name: Apply manual time
+    icon: mdi:clock-check-outline
+    on_press:
+      - lambda: |-
+          auto edit = id(manual_clock).state_as_esptime();
+          if (edit.year < 2025 || edit.year > 2099) return;
+          edit.recalc_timestamp_local();
+          const auto stamp = edit.timestamp;
+          if (stamp < 1735689600LL || stamp >= 4102444800LL) return;
+          const auto check = ESPTime::from_epoch_local(stamp);
+          if (check.year != edit.year || check.month != edit.month ||
+              check.day_of_month != edit.day_of_month || check.hour != edit.hour ||
+              check.minute != edit.minute || check.second != edit.second) return;
+          timeval tv{stamp, 0};
+          if (settimeofday(&tv, nullptr) == 0 && !id(wall_rtc).is_failed()) {
+            id(wall_rtc).write_time();
+          }
+
+text_sensor:
+  - platform: template
+    name: Clock time
+    update_interval: 5s
+    lambda: |-
+      auto now = id(wall_rtc).now();
+      if (!now.is_valid() || now.year < 2025 || now.year > 2099)
+        return std::string("Waiting for time");
+      return now.strftime("%Y-%m-%d %H:%M:%S");
+
+switch:
+  - platform: template
+    name: Dance
+    id: dance
+    icon: mdi:music
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+
+script:
+  - id: read_scene
+    then:
+      - lambda: |-
+          auto &s=crew::inputs;
+          s.dance=id(dance).state;
+          s.lat=id(meteo_latitude).state;
+          s.lon=id(meteo_longitude).state;
+          if(s.lat==0 && s.lon==0){s.lat=NAN;s.lon=NAN;}
+          s.online=crew::meteo.fresh(millis());
+          if (s.online) {
+            s.conditions=crew::meteo.condition();
+            s.temperature=crew::meteo.temperature;
+            crew::weatherFeed.receive(s.conditions);
+            s.speed=crew::meteo.windKmh;
+            s.bearing=crew::meteo.bearing;
+            s.cover=crew::meteo.cover;
+          }

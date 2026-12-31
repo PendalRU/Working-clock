@@ -1,14 +1,29 @@
-# Shared board, local alarm, renderer, controls and timekeeping.
 esphome:
-  friendly_name: SegmentCrew
   min_version: 2026.11.3
   includes:
     - upstream/Segments.hpp
     - include/Moon.hpp
+    - include/Horizon.hpp
+    - include/Streets.hpp
     - include/Crew64.hpp
+    - include/FlightLabel.hpp
+    - include/DinoSteps.hpp
+    - include/CityLife.hpp
+    - include/StreetEvents.hpp
+    - include/Events.hpp
+    - include/PerchArt.hpp
+    - include/Perch.hpp
+    - include/Glance.hpp
+    - include/Forecast.hpp
+    - include/ForecastIcons.hpp
+    - include/ForecastArt.hpp
+    - include/Knock.hpp
+    - include/KnockArt.hpp
     - include/Weather.hpp
     - include/WeatherFeed.hpp
     - include/Clouds.hpp
+    - include/NoticeArt.hpp
+    - include/AirReport.hpp
     - include/Notices.hpp
     - include/Alarm.hpp
     - include/AlarmArt.hpp
@@ -52,7 +67,6 @@ psram:
 logger:
   hardware_uart: USB_SERIAL_JTAG
   level: WARN
-
 safe_mode:
   boot_is_good_after: 60s
   boot_is_good_on_shutdown: false
@@ -134,6 +148,22 @@ interval:
               !crew::wake.route && !id(clock_dac).is_failed();
           auto want=local_alarm ? crew::BoardSound::Play : crew::BoardSound::Quiet;
           crew::sound.service(ms,want,id(clock_volume).state);
+  - interval: 5ms
+    then:
+      - lambda: |-
+          const uint32_t ms=millis();
+          const bool local_alarm=crew::wake.phase==crew::Alarm::Ring &&
+              !crew::wake.route && !id(clock_dac).is_failed();
+          if(crew::knock.scope.active && (crew::knock.scope.expired(ms) ||
+              crew::wake.phase==crew::Alarm::Ring || !id(screen_on).state))
+            id(knock_calibration).turn_off();
+          const uint8_t taps=crew::knock.poll(id(clock_bus),ms,
+              id(knock_sensitivity).active_index().value_or(0),local_alarm,id(knock_threshold).state);
+          if(taps==2 && crew::wake.phase==crew::Alarm::Ring) {
+            crew::wake.snooze(ms);
+          } else if(taps==2 && id(screen_on).state) {
+            crew::city::life.test(crew::city::Conditions,ms,id(weather_duration).state);
+          }
   - interval: 200ms
     then:
       - lambda: |-
@@ -219,6 +249,36 @@ light:
 
 number:
   - platform: template
+    id: weather_duration
+    name: Weather duration
+    icon: mdi:timer-outline
+    unit_of_measurement: s
+    entity_category: config
+    min_value: 5
+    max_value: 60
+    step: 1
+    initial_value: 15
+    mode: ${brightness_mode}
+    restore_value: true
+    optimistic: true
+  - platform: template
+    id: knock_threshold
+    name: Knock threshold
+    icon: mdi:chart-bell-curve
+    unit_of_measurement: mg
+    entity_category: config
+    min_value: 1
+    max_value: 64
+    step: 0.5
+    initial_value: 4
+    mode: ${brightness_mode}
+    restore_value: true
+    optimistic: true
+    set_action:
+      - select.set:
+          id: knock_sensitivity
+          option: "Custom"
+  - platform: template
     id: bright
     name: Brightness
     icon: mdi:brightness-7
@@ -229,7 +289,7 @@ number:
     mode: ${brightness_mode}
     optimistic: true
     restore_value: true
-    initial_value: 22
+    initial_value: 4
   - platform: template
     id: night_bright
     name: Night brightness
@@ -241,8 +301,7 @@ number:
     mode: ${brightness_mode}
     optimistic: true
     restore_value: true
-    initial_value: 4
-
+    initial_value: 0.5
 
   - platform: template
     name: Clock volume
@@ -286,6 +345,40 @@ datetime:
 
 switch:
   - platform: template
+    name: Knock calibration
+    id: knock_calibration
+    icon: mdi:chart-timeline-variant
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
+      - lambda: crew::knock.calibrate(true,millis());
+    turn_off_action:
+      - lambda: crew::knock.calibrate(false,millis());
+  - platform: template
+    name: Sun and Moon
+    id: horizon_on
+    icon: mdi:weather-sunset
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+  - platform: template
+    name: Seasonal trees
+    id: trees_on
+    icon: mdi:tree
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+  - platform: template
+    name: Street traffic
+    id: traffic_on
+    icon: mdi:bus
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+  - platform: template
+    name: Rare visitors
+    id: visitors_on
+    icon: mdi:ufo-outline
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+  - platform: template
     name: Display
     id: screen_on
     icon: mdi:monitor
@@ -309,14 +402,12 @@ switch:
     icon: mdi:timer-outline
     optimistic: true
     restore_mode: RESTORE_DEFAULT_ON
-
   - platform: template
     name: Alarm enabled
     id: alarm_enabled
     icon: mdi:alarm
     optimistic: true
     restore_mode: RESTORE_DEFAULT_OFF
-
 
   - platform: template
     name: New Year fireworks
@@ -326,6 +417,25 @@ switch:
     restore_mode: RESTORE_DEFAULT_ON
 
 select:
+  - platform: template
+    name: Knock sensitivity
+    id: knock_sensitivity
+    icon: mdi:gesture-double-tap
+    options: ['Off', 'Low', 'Normal', 'High', 'Custom']
+    initial_option: 'Normal'
+    optimistic: true
+    restore_value: true
+    entity_category: config
+  - platform: template
+    name: City preview
+    id: city_preview
+    icon: mdi:movie-open-play-outline
+    options: ['Live', 'Taxi', 'Bus', 'Bicycle', 'UFO', 'Dinosaur', 'Spring', 'Autumn', 'Sunrise', 'Sunset', 'Moonrise', 'Next alarm', 'Weather and air', 'Birds']
+    initial_option: 'Live'
+    optimistic: true
+    entity_category: config
+    set_action:
+      - lambda: crew::city::life.test(id(city_preview).index_of(x).value_or(0),millis(),id(weather_duration).state);
   - platform: template
     name: Rotation
     id: orientation
@@ -380,7 +490,6 @@ button:
         - lambda: |-
             crew::notices.clear();
             id(demo_started) = millis();
-
   - platform: template
     name: Tools · Stop alarm
     icon: mdi:alarm-off
@@ -396,10 +505,37 @@ button:
 
 text_sensor:
   - platform: template
+    id: knock_status
+    name: Knock status
+    entity_category: diagnostic
+    icon: mdi:gesture-tap
+    update_interval: 500ms
+    lambda: |-
+      const auto* status=crew::knock.status();
+      if(id(knock_status).state==status)return {};
+      return std::string(status);
+  - platform: template
+    id: sky_position
+    name: Sky position
+    entity_category: diagnostic
+    icon: mdi:weather-sunset
+    update_interval: never
+  - platform: template
     id: alarm_status
     name: Alarm state
     icon: mdi:alarm-check
     update_interval: never
+  - platform: template
+    id: forecast_data
+    name: Forecast data
+    entity_category: diagnostic
+    icon: mdi:weather-partly-cloudy
+    update_interval: 5s
+    lambda: |-
+      char summary[128];
+      crew::forecast::feed.page(::time(nullptr),ESPTime::from_epoch_local,crew::inputs.lat,crew::inputs.lon).summary(summary,sizeof(summary));
+      if(id(forecast_data).state==summary)return {};
+      return std::string(summary);
   - platform: template
     id: showing
     name: Now showing
@@ -407,145 +543,17 @@ text_sensor:
     update_interval: never
 
 sensor:
+  - platform: shtcx
+    i2c_id: clock_bus
+    address: 0x70
+    update_interval: 30s
+    temperature:
+      name: Board temperature
+      id: shtc3_temperature
+    humidity:
+      name: Board humidity
+      id: shtc3_humidity
   - platform: wifi_signal
     name: WiFi signal
     update_interval: 60s
     entity_category: diagnostic
-
-display:
-  - platform: hub75
-    id: panel
-    panel_width: 64
-    panel_height: 64
-    shift_driver: GENERIC
-    scan_wiring: STANDARD_TWO_SCAN
-    r1_pin: GPIO4
-    g1_pin: GPIO5
-    b1_pin: GPIO6
-    r2_pin: GPIO7
-    g2_pin: GPIO15
-    b2_pin: GPIO16
-    a_pin: GPIO18
-    b_pin: GPIO8
-    c_pin:
-      number: GPIO3
-      ignore_strapping_warning: true
-    d_pin: GPIO42
-    e_pin: GPIO9
-    lat_pin: GPIO40
-    oe_pin: GPIO2
-    clk_pin: GPIO41
-    clock_speed: 16MHz
-    clock_phase: false
-    brightness: 32
-    bit_depth: 8
-    gamma_correct: CIE1931
-    min_refresh_rate: 120
-    double_buffer: true
-    update_interval: never
-    auto_clear_enabled: false
-    lambda: |-
-      static crew::Canvas screen;
-      static int previous=-1;
-      static int last_status=-1;
-      const uint32_t now=millis();
-      const size_t selected = id(city_weather).active_index().value_or(0);
-      const size_t active = crew::weatherFeed.mode(selected, id(weather_base), now);
-      if (active != selected) id(city_weather).publish_state(active);
-      const auto &inputs = crew::inputs;
-      const bool online = inputs.online;
-      const auto weather = crew::weatherFeed.condition(active, online);
-      float cover = online ? inputs.cover : 0;
-      if (crew::WeatherFeed::preview(active)) cover=fmaxf(cover,65.f);
-      crew::sky::clouds.advance(now,online ? inputs.speed : 0,inputs.bearing,cover,id(animate).state);
-      const auto alert=inputs.alert;
-      const uint32_t elapsed=now-id(demo_started);
-      if(id(demo_started) && elapsed>=crew::demoLength) id(demo_started)=0;
-      const bool ringing=crew::wake.phase==crew::Alarm::Ring;
-      const bool snoozing=crew::wake.phase==crew::Alarm::Snooze;
-      const bool dancing=inputs.dance && id(animate).state && !ringing;
-      if(!id(screen_on).state || !id(animate).state || ringing || alert || id(demo_started))
-        crew::stage=crew::DanceStage{};
-      const int status=!id(screen_on).state?13:ringing?11:alert?int(alert):id(demo_started)?10:(dancing || crew::stage.active())?12:0;
-      if (last_status!=status) {
-        id(showing).publish_state(crew::Notices::label(status));
-        last_status=status;
-      }
-      if (!id(screen_on).state) {
-        it.fill(Color::BLACK);
-        return;
-      }
-      timeval tv{};
-      gettimeofday(&tv,nullptr);
-      crew::View face;
-      face.rainGear=weather==crew::Weather::Rain || weather==crew::Weather::Downpour ||
-          weather==crew::Weather::Lightning || weather==crew::Weather::Sleet;
-      face.lively=id(worker_style).active_index().value_or(1)==1;
-      face.showSeconds=id(seconds_bar).state;
-      face.hour=crew::tint(0);
-      face.minute=crew::tint(1);
-      const auto local=[](int64_t sec) {
-        auto z=ESPTime::from_epoch_local(sec);
-        return crew::Clock{z.hour,z.minute,z.second,z.day_of_month,z.month,z.day_of_week-1};
-      };
-      bool valid=tv.tv_sec>=1735689600LL && tv.tv_sec<4102444800LL;
-      const auto date=valid?local(tv.tv_sec):crew::Clock{};
-      if(id(demo_started) || !valid)
-        crew::demo(face,id(demo_started)?elapsed:now%crew::demoLength,valid?&date:nullptr);
-      else
-        crew::realTime(face,tv.tv_sec,tv.tv_usec/1000,id(animate).state,local);
-      face.townMs=(id(animate).state || face.demo)?now:0;
-      const int start=crew::secondsOfDay(id(night_start).hour,id(night_start).minute,id(night_start).second);
-      const int stop=crew::secondsOfDay(id(night_end).hour,id(night_end).minute,id(night_end).second);
-      const bool night=valid && id(auto_night).state &&
-        crew::nightAt(crew::secondsOfDay(date.hour,date.minute,date.second),start,stop);
-      const auto level=crew::brightness(night?id(night_bright).state:id(bright).state);
-      if(level.driver!=previous) {
-        id(panel).set_brightness(level.driver);
-        previous=level.driver;
-      }
-      if(valid) {
-        static int64_t moon_minute=-1;
-        static float phase=-1.f;
-        if(moon_minute!=tv.tv_sec/60){
-          moon_minute=tv.tv_sec/60;
-          phase=crew::moonPhase(tv.tv_sec);
-        }
-        face.moon=phase;
-      }
-      #ifdef USE_API
-      const uint32_t age=id(animate).state?crew::notices.elapsed(now):0;
-      if (!ringing && alert==crew::AirCheck) {
-        const auto &r=crew::readings;
-        crew::drawAirReport(screen,age,r.ppm,r.temp10,r.humidity,r.limit);
-      } else if (!ringing && alert) crew::drawNotice(screen,alert,age);
-      else
-      #endif
-      {
-        const bool musicScene=!face.demo && !ringing && (dancing || crew::stage.active());
-        auto paintSky=[&](crew::Canvas &sky){
-          crew::drawWeather(sky,weather,id(animate).state ? now : 0);
-          if (crew::WeatherFeed::clouds(active,online)) crew::sky::clouds.draw(sky,weather);
-        };
-        if(musicScene){
-          crew::stage.draw(screen,face,now,dancing,paintSky);
-        } else screen.draw(face);
-        const bool fireworks=crew::newYear(id(new_year_fireworks).state && id(animate).state,
-            valid,date.month,date.day,date.hour,date.minute);
-        if (!musicScene && !ringing && !snoozing && !fireworks && weather==crew::Weather::Snow) {
-          auto winter=face;
-          if (!id(animate).state) winter.live.second=25;
-          crew::drawSnowman(screen,winter,id(animate).state?uint32_t(tv.tv_usec/1000):0u);
-        }
-        if (fireworks) crew::drawFireworks(screen,1000u*(60*date.minute+date.second)+tv.tv_usec/1000);
-        if(!musicScene)paintSky(screen);
-        if ((ringing || snoozing) && face.phase<0)
-          crew::alarmIcon(screen,now-crew::wake.started,id(animate).state,snoozing);
-      }
-      int r=id(orientation).active_index().value_or(0);
-      for(int y=0;y<64;++y) for(int x=0;x<64;++x) {
-        auto ink=level.apply(screen.pixels[y*64+x]);
-        int u=(r==1)?63-y:(r==2)?63-x:(r==3)?y:x;
-        int w=(r==1)?x:(r==2)?63-y:(r==3)?63-x:y;
-        it.draw_pixel_at(u,w,Color((ink>>16)&255,(ink>>8)&255,ink&255));
-      }

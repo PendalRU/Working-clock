@@ -1,4 +1,4 @@
-# A dedicated dashboard. Check entity IDs after pairing.
+# Dedicated LED dashboard for crew64. See README.md for 128×128 substitutions.
 views:
 - type: sections
   title: Clock
@@ -227,6 +227,180 @@ views:
       - entity: time.segmentcrew_night_end
         name: Ends at
         icon: mdi:weather-sunset-up
+  - type: grid
+    cards:
+    - type: heading
+      heading: Forecast
+      icon: mdi:weather-partly-cloudy
+    - type: button
+      name: Weather and air
+      icon: mdi:weather-partly-cloudy
+      show_state: false
+      grid_options:
+        columns: 12
+        rows: 2
+      tap_action:
+        action: perform-action
+        perform_action: select.select_option
+        target:
+          entity_id: select.segmentcrew_city_preview
+        data:
+          option: Weather and air
+      hold_action:
+        action: none
+    - type: tile
+      entity: number.segmentcrew_weather_duration
+      name: Weather duration
+      icon: mdi:timer-outline
+      grid_options:
+        columns: 12
+      features:
+      - type: numeric-input
+    - type: tile
+      entity: sensor.segmentcrew_forecast_data
+      name: Forecast data
+      grid_options:
+        columns: 12
+    - type: markdown
+      text_only: true
+      grid_options:
+        columns: 12
+      content: Double knock the frame to see the weather. Add the forecast package for the next three morning, afternoon and evening readings. During an alarm, a double knock snoozes for nine minutes.
+    - type: heading
+      heading: Knock controls
+      icon: mdi:gesture-double-tap
+    - type: tile
+      entity: select.segmentcrew_knock_sensitivity
+      name: Knock sensitivity
+      hide_state: true
+      grid_options:
+        columns: 12
+      features_position: inline
+      features:
+      - type: select-options
+    - type: tile
+      entity: switch.segmentcrew_knock_calibration
+      name: Knock calibration
+      grid_options:
+        columns: 12
+      color: amber
+      tap_action:
+        action: toggle
+      icon_tap_action:
+        action: toggle
+    - type: tile
+      entity: sensor.segmentcrew_knock_status
+      name: Knock status
+      grid_options:
+        columns: 12
+    - type: tile
+      entity: number.segmentcrew_knock_threshold
+      name: Custom threshold
+      grid_options:
+        columns: 12
+      visibility:
+      - condition: state
+        entity: switch.segmentcrew_knock_calibration
+        state: 'on'
+      features:
+      - type: numeric-input
+    - type: markdown
+      text_only: true
+      grid_options:
+        columns: 12
+      visibility:
+      - condition: state
+        entity: switch.segmentcrew_knock_calibration
+        state: 'on'
+      content: Set LIMIT above the background noise and below your knock PEAK. Lower values increase sensitivity. The slider selects Custom. Knock actions resume after calibration ends or after three minutes.
+  - type: grid
+    cards:
+    - type: heading
+      heading: Living city
+      icon: mdi:city-variant-outline
+    - type: entities
+      show_header_toggle: false
+      grid_options:
+        columns: 12
+      entities:
+      - entity: switch.segmentcrew_sun_and_moon
+        name: Sun and Moon
+      - entity: switch.segmentcrew_seasonal_trees
+        name: Seasonal trees
+      - entity: switch.segmentcrew_street_traffic
+        name: Street traffic
+      - entity: switch.segmentcrew_rare_visitors
+        name: Rare visitors
+    - type: tile
+      entity: select.segmentcrew_air_traffic
+      name: Air traffic
+      icon: mdi:airplane
+      hide_state: true
+      grid_options:
+        columns: 12
+      features_position: inline
+      features:
+      - type: select-options
+    - type: markdown
+      text_only: true
+      grid_options:
+        columns: 12
+      content: Live flights need the optional flight package. The origin appears at the top and the destination travels with the plane.
+    - type: heading
+      heading: City scenes
+      icon: mdi:movie-open-play-outline
+    - type: tile
+      entity: select.segmentcrew_city_preview
+      name: City preview
+      grid_options:
+        columns: 12
+      hide_state: true
+      features_position: inline
+      features:
+      - type: select-options
+    - type: tile
+      entity: select.segmentcrew_event_preview
+      name: Event preview
+      grid_options:
+        columns: 12
+      hide_state: true
+      features_position: inline
+      features:
+      - type: select-options
+    - type: markdown
+      text_only: true
+      grid_options:
+        columns: 12
+      content: Previews are silent and return to Live automatically. You can try the vehicles without a server feed.
+    - type: heading
+      heading: Clock sensors
+      icon: mdi:thermometer-water
+    - type: entities
+      show_header_toggle: false
+      grid_options:
+        columns: 12
+      entities:
+      - entity: sensor.segmentcrew_weather_data
+        name: Weather
+      - entity: sensor.segmentcrew_sky_position
+        name: Sky position
+    - type: tile
+      entity: sensor.segmentcrew_board_temperature
+      name: Board temperature
+      grid_options:
+        columns: 6
+      color: orange
+    - type: tile
+      entity: sensor.segmentcrew_board_humidity
+      name: Board humidity
+      grid_options:
+        columns: 6
+      color: cyan
+    - type: markdown
+      text_only: true
+      grid_options:
+        columns: 12
+      content: Heat from the LEDs can affect readings next to the board.
   - type: grid
     cards:
     - type: heading
@@ -654,3 +828,24 @@ views:
       grid_options:
         columns: 12
       content: New Year fireworks run from 00:00 to 00:10 on January 1.
+  - type: grid
+    cards:
+    - type: heading
+      heading: Server activity
+      icon: mdi:server-network
+    - type: entities
+      show_header_toggle: false
+      grid_options:
+        columns: 12
+      entities:
+      - entity: sensor.segmentcrew_server_activity
+        name: Feed status
+      - entity: switch.segmentcrew_service_van
+        name: Service van
+      - entity: switch.segmentcrew_download_truck
+        name: Download truck
+    - type: markdown
+      text_only: true
+      grid_options:
+        columns: 12
+      content: For live status, connect your own outage and download sensors to the city_status action.

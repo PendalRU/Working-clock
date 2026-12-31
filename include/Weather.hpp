@@ -14,7 +14,8 @@ inline void put(Canvas& c, int x, int y, Ink color) {
   if(y < 11 || y >= floorY) return;
   auto& pixel = c.pixels[64*y + wrap(x)];
   if(pixel) return;
-  int light = y < 15 ? (y-10)*32 : y < 36 ? 128 : y < 44 ? 128+(y-36)*16 : 256;
+  constexpr int ramp=cityTop-5;
+  int light = y < 15 ? (y-10)*32 : y < ramp ? 128 : y < ramp+8 ? 128+(y-ramp)*16 : 256;
   pixel = shade(color, light);
 }
 
@@ -26,8 +27,10 @@ inline int drift(uint32_t phase, int amplitude) {
 
 // A second, closer layer starts just above the skyline. Keep its speed
 // comparable to the longer paths behind the digits and give each pass new x.
+inline constexpr int nearStart=cityTop-4;
 inline int fall(uint32_t phase, bool close) {
-  return (close ? 37 : 10) + int(((phase & 65535u) * (close ? 21u : 48u)) >> 16);
+  int start=close?nearStart:10;
+  return start + int(((phase & 65535u) * (floorY+3-start)) >> 16);
 }
 inline int laneAt(uint32_t phase, uint32_t seed) {
   uint32_t key = (phase >> 16) ^ seed;
@@ -50,7 +53,7 @@ inline void rain(Canvas& c, uint32_t ms, unsigned count, bool heavy) {
     }
     int length = heavy ? 4 : 3;
     Ink head = i % 3 ? 0x4ca3e0 : 0x76bded;
-    for(int k=0; k<length && (!close || y-k>=37); ++k)
+    for(int k=0; k<length && (!close || y-k>=nearStart); ++k)
       put(c,lane-(y-k)/4,y-k,shade(head,256-k*(heavy ? 64 : 90)));
   }
 }
@@ -87,7 +90,7 @@ inline void fog(Canvas& c, uint32_t ms) {
   for(unsigned i=0;i<10;++i) {
     uint32_t seed=i*2654435761u;
     int x=int((seed-ms*(2u+i%3u)) >> 10 & 63u);
-    int y=42+(i*3)%8, radius=4+int(i%4);
+    int y=cityTop+1+(i*3)%10, radius=4+int(i%4);
     for(int k=-radius;k<=radius;++k)
       put(c,x+k,y,shade(0x7794ad,170-abs(k)*20));
   }
@@ -99,10 +102,10 @@ inline void storm(Canvas& c, uint32_t ms) {
   for(int j=0;j<3;++j) {
     int radius = 2+j*2;
     for(int k=-radius;k<=radius;++k)
-      put(c,x+k,42+j,j==0 ? 0x749bc6 : j==1 ? 0x5577a2 : 0x334671);
+      put(c,x+k,cityTop+1+j,j==0 ? 0x749bc6 : j==1 ? 0x5577a2 : 0x334671);
   }
-  for(int k=0;k<6;++k) put(c,x+1-k%3,45+k/3*2+(k%3),0xffb244);
-  put(c,x,47,0xffd073);
+  for(int k=0;k<6;++k) put(c,x+1-k%3,cityTop+4+k/3*2+(k%3),0xffb244);
+  put(c,x,cityTop+6,0xffd073);
 }
 } // namespace sky
 
