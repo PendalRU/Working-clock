@@ -1,0 +1,522 @@
+{
+  "title": "Working Clock · River District",
+  "type": "web",
+  "file": "index.html",
+  "preview": "preview.png",
+  "general": {
+    "supportsaudioprocessing": false,
+    "supportsmultimedia": false,
+    "properties": {
+      "sectionlayout": {
+        "type": "text",
+        "text": "Layout",
+        "value": "",
+        "order": 1
+      },
+      "detail": {
+        "type": "combo",
+        "text": "City detail",
+        "value": "4",
+        "options": [
+          {
+            "value": "4",
+            "label": "Ultra"
+          },
+          {
+            "value": "3",
+            "label": "High"
+          },
+          {
+            "value": "2",
+            "label": "Medium"
+          },
+          {
+            "value": "1",
+            "label": "Classic"
+          }
+        ],
+        "order": 2
+      },
+      "clockx": {
+        "type": "slider",
+        "text": "Clock X (%)",
+        "value": 50,
+        "min": 0,
+        "max": 100,
+        "fraction": false,
+        "order": 3
+      },
+      "clocky": {
+        "type": "slider",
+        "text": "Clock Y (%)",
+        "value": 43,
+        "min": 0,
+        "max": 100,
+        "fraction": false,
+        "order": 4
+      },
+      "zoom": {
+        "type": "slider",
+        "text": "Pixel scale (%)",
+        "value": 100,
+        "min": 75,
+        "max": 120,
+        "fraction": false,
+        "order": 5
+      },
+      "clearance": {
+        "type": "slider",
+        "text": "Taskbar space (%)",
+        "value": 6,
+        "min": 0,
+        "max": 15,
+        "fraction": false,
+        "order": 6
+      },
+      "seconds": {
+        "type": "bool",
+        "text": "Seconds on pavement",
+        "value": true,
+        "order": 7
+      },
+      "calendar": {
+        "type": "bool",
+        "text": "Date and temperature",
+        "value": true,
+        "order": 8
+      },
+      "hours": {
+        "type": "color",
+        "text": "Hours",
+        "value": "0.654902 0.874510 0.972549",
+        "order": 9
+      },
+      "minutes": {
+        "type": "color",
+        "text": "Minutes",
+        "value": "1.000000 0.745098 0.337255",
+        "order": 10
+      },
+      "sectionsky": {
+        "type": "text",
+        "text": "Sky",
+        "value": "",
+        "order": 11
+      },
+      "light": {
+        "type": "combo",
+        "text": "Light",
+        "value": "auto",
+        "options": [
+          {
+            "value": "auto",
+            "label": "Local time"
+          },
+          {
+            "value": "day",
+            "label": "Day"
+          },
+          {
+            "value": "sunset",
+            "label": "Sunset"
+          },
+          {
+            "value": "night",
+            "label": "Night"
+          }
+        ],
+        "order": 12
+      },
+      "sky": {
+        "type": "combo",
+        "text": "Weather",
+        "value": "fair",
+        "options": [
+          {
+            "value": "fair",
+            "label": "Passing clouds"
+          },
+          {
+            "value": "clear",
+            "label": "Clear"
+          },
+          {
+            "value": "cloudy",
+            "label": "Overcast"
+          },
+          {
+            "value": "rain",
+            "label": "Rain"
+          },
+          {
+            "value": "snow",
+            "label": "Snow"
+          },
+          {
+            "value": "thunder",
+            "label": "Thunderstorm"
+          },
+          {
+            "value": "live",
+            "label": "Live by city"
+          }
+        ],
+        "order": 13
+      },
+      "city": {
+        "type": "textinput",
+        "text": "City for live weather",
+        "value": "",
+        "order": 14
+      },
+      "wind": {
+        "type": "slider",
+        "text": "Wind (km/h)",
+        "value": 12,
+        "min": -60,
+        "max": 60,
+        "fraction": false,
+        "order": 15
+      },
+      "celestial": {
+        "type": "bool",
+        "text": "Sun and Moon",
+        "value": true,
+        "order": 16
+      },
+      "lights": {
+        "type": "bool",
+        "text": "Window lights",
+        "value": true,
+        "order": 17
+      },
+      "season": {
+        "type": "bool",
+        "text": "Seasonal colors",
+        "value": true,
+        "order": 18
+      },
+      "sectionstreetlife": {
+        "type": "text",
+        "text": "Street life",
+        "value": "",
+        "order": 19
+      },
+      "scene": {
+        "type": "combo",
+        "text": "Scene",
+        "value": "all",
+        "options": [
+          {
+            "value": "all",
+            "label": "Automatic"
+          },
+          {
+            "value": "flight",
+            "label": "Flight · example"
+          },
+          {
+            "value": "giants",
+            "label": "Godzilla vs Kong"
+          },
+          {
+            "value": "nyan",
+            "label": "Nyan Cat"
+          },
+          {
+            "value": "supervisor",
+            "label": "Site inspection"
+          },
+          {
+            "value": "coffee",
+            "label": "Coffee break"
+          },
+          {
+            "value": "nap",
+            "label": "Nap"
+          },
+          {
+            "value": "wrench",
+            "label": "Lost wrench"
+          },
+          {
+            "value": "robot",
+            "label": "Robot"
+          },
+          {
+            "value": "umbrella",
+            "label": "Wind and rain"
+          },
+          {
+            "value": "snowman",
+            "label": "Snowman"
+          },
+          {
+            "value": "dropin",
+            "label": "Drop on arrival"
+          },
+          {
+            "value": "dropout",
+            "label": "Drop on return"
+          },
+          {
+            "value": "dance",
+            "label": "Dance"
+          },
+          {
+            "value": "van",
+            "label": "Service van · example"
+          },
+          {
+            "value": "truck",
+            "label": "Download · example"
+          },
+          {
+            "value": "bus",
+            "label": "City bus"
+          },
+          {
+            "value": "taxi",
+            "label": "Taxi"
+          },
+          {
+            "value": "bike",
+            "label": "Bicycle"
+          },
+          {
+            "value": "flock",
+            "label": "Flock"
+          },
+          {
+            "value": "balloon",
+            "label": "Hot air balloon"
+          },
+          {
+            "value": "star",
+            "label": "Shooting star"
+          },
+          {
+            "value": "meteors",
+            "label": "Meteor shower"
+          },
+          {
+            "value": "ufo",
+            "label": "UFO"
+          },
+          {
+            "value": "dinosaur",
+            "label": "Dinosaur"
+          },
+          {
+            "value": "fireworks",
+            "label": "Fireworks"
+          },
+          {
+            "value": "perch0",
+            "label": "Digit · Blue tit"
+          },
+          {
+            "value": "perch1",
+            "label": "Digit · Robin"
+          },
+          {
+            "value": "perch2",
+            "label": "Digit · Pigeon"
+          },
+          {
+            "value": "lamp0",
+            "label": "Lamp · Blue tit"
+          },
+          {
+            "value": "lamp1",
+            "label": "Lamp · Robin"
+          },
+          {
+            "value": "lamp2",
+            "label": "Lamp · Pigeon"
+          },
+          {
+            "value": "bird0",
+            "label": "Street · Blue tit"
+          },
+          {
+            "value": "bird1",
+            "label": "Street · Robin"
+          },
+          {
+            "value": "bird2",
+            "label": "Street · Pigeon"
+          },
+          {
+            "value": "forecast",
+            "label": "Forecast · demo"
+          },
+          {
+            "value": "air",
+            "label": "Air check · demo"
+          },
+          {
+            "value": "airout",
+            "label": "Air out · demo"
+          },
+          {
+            "value": "airok",
+            "label": "Air OK · demo"
+          },
+          {
+            "value": "wash",
+            "label": "Washing · demo"
+          },
+          {
+            "value": "washdone",
+            "label": "Wash done · demo"
+          },
+          {
+            "value": "dryer",
+            "label": "Dryer done · demo"
+          },
+          {
+            "value": "open",
+            "label": "Open door · demo"
+          },
+          {
+            "value": "doorbell",
+            "label": "Doorbell · demo"
+          },
+          {
+            "value": "home",
+            "label": "Welcome home · demo"
+          },
+          {
+            "value": "nextalarm",
+            "label": "Next alarm · demo"
+          },
+          {
+            "value": "alarm",
+            "label": "Alarm · demo"
+          },
+          {
+            "value": "snooze",
+            "label": "Snooze · demo"
+          },
+          {
+            "value": "tap",
+            "label": "Tap test · demo"
+          }
+        ],
+        "order": 20
+      },
+      "flightboardx": {
+        "type": "slider",
+        "text": "Flight board X (%)",
+        "value": 100,
+        "min": 0,
+        "max": 100,
+        "fraction": false,
+        "order": 22
+      },
+      "flightboardy": {
+        "type": "slider",
+        "text": "Flight board Y (%)",
+        "value": 0,
+        "min": 0,
+        "max": 100,
+        "fraction": false,
+        "order": 23
+      },
+      "animate": {
+        "type": "bool",
+        "text": "Clock workers",
+        "value": true,
+        "order": 24
+      },
+      "events": {
+        "type": "combo",
+        "text": "Visitors",
+        "value": "calm",
+        "options": [
+          {
+            "value": "off",
+            "label": "Off"
+          },
+          {
+            "value": "calm",
+            "label": "Every 2–5 min"
+          },
+          {
+            "value": "busy",
+            "label": "Frequent"
+          },
+          {
+            "value": "demo",
+            "label": "Showreel"
+          }
+        ],
+        "order": 25
+      },
+      "newyear": {
+        "type": "bool",
+        "text": "New Year fireworks",
+        "value": true,
+        "order": 26
+      },
+      "music": {
+        "type": "combo",
+        "text": "Dance",
+        "value": "off",
+        "options": [
+          {
+            "value": "off",
+            "label": "Off"
+          },
+          {
+            "value": "player",
+            "label": "Music player"
+          },
+          {
+            "value": "on",
+            "label": "Always"
+          }
+        ],
+        "order": 27
+      },
+      "seed": {
+        "type": "slider",
+        "text": "City variation",
+        "value": 37,
+        "min": 1,
+        "max": 100,
+        "fraction": false,
+        "order": 28
+      },
+      "limit": {
+        "type": "combo",
+        "text": "Frame limit",
+        "value": "30",
+        "options": [
+          {
+            "value": "15",
+            "label": "15 fps"
+          },
+          {
+            "value": "20",
+            "label": "20 fps"
+          },
+          {
+            "value": "25",
+            "label": "25 fps"
+          },
+          {
+            "value": "30",
+            "label": "30 fps"
+          },
+          {
+            "value": "60",
+            "label": "60 fps"
+          }
+        ],
+        "order": 29
+      }
+    }
+  }
+}

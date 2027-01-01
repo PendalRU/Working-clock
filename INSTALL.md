@@ -2,6 +2,12 @@
 
 [Home](README.md) · [Short AI guide](INSTALL-AI.md) · [Upgrade from USB only](#upgrading-an-older-clock) · [Wi-Fi updates](#wi-fi-updates) · [Home Assistant](#home-assistant) · [Standalone](#standalone) · [Troubleshooting](#troubleshooting)
 
+## Desktop wallpaper
+
+For a **Windows PC**, [download the ZIP](https://github.com/PendalRU/Working-clock/archive/refs/heads/main.zip) and extract it. Open `desktop/Clock/index.html` for a preview. Install the same project in [Wallpaper Engine](desktop/README.md#wallpaper-engine) as a web wallpaper or import the entire `desktop/Clock` folder into [Frame Rust](desktop/README.md#frame-rust). Follow the [desktop guide](desktop/README.md) for settings, updates and optional weather. You can stop here.
+
+## LED 64 × 64, LED 128 × 128 and Pocket Crew touch LCD
+
 Choose **Home Assistant** for dashboard controls and household events, or **Standalone** for a browser interface on the clock. Both support local alarms, weather and encrypted Wi-Fi updates. First installation requires USB.
 
 ## Hardware

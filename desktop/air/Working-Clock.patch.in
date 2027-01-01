@@ -1,0 +1,306 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 98116eb..4edf07a 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -1169,6 +1169,7 @@ dependencies = [
+  "serde_json",
+  "sha2",
+  "tracing",
++ "ureq",
+  "webkit2gtk",
+  "webview2-com",
+  "windows 0.62.2",
+diff --git a/crates/tools/src/main.rs b/crates/tools/src/main.rs
+index 1997fb9..8e389ed 100644
+--- a/crates/tools/src/main.rs
++++ b/crates/tools/src/main.rs
+@@ -106,6 +106,10 @@ fn set_volume(
+ }
+
+ fn main() -> ExitCode {
++    #[cfg(windows)]
++    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--working-clock-check")) {
++        return frame_web::working_clock::check();
++    }
+     std::panic::set_hook(Box::new(|info| {
+         let loc = info
+             .location()
+diff --git a/crates/web/Cargo.toml b/crates/web/Cargo.toml
+index fcc2740..f5fe2f1 100644
+--- a/crates/web/Cargo.toml
++++ b/crates/web/Cargo.toml
+@@ -16,6 +16,7 @@ tracing = "0.1.44"
+ wry = { version = "0.58.2", default-features = false, features = ["os-webview", "devtools"] }
+
+ [target.'cfg(windows)'.dependencies]
++ureq = { version = "3.6", default-features = false, features = ["rustls", "platform-verifier"] }
+ webview2-com = "0.39.1"
+ windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+
+diff --git a/crates/web/src/lib.rs b/crates/web/src/lib.rs
+index 113eda2..1972d75 100644
+--- a/crates/web/src/lib.rs
++++ b/crates/web/src/lib.rs
+@@ -2,6 +2,8 @@
+ //! Web API compatibility layer.
+
+ pub mod error;
++#[cfg(windows)]
++pub mod working_clock;
+ #[cfg(any(windows, target_os = "linux"))]
+ pub mod host;
+ #[cfg(target_os = "linux")]
+diff --git a/crates/web/src/protocol.rs b/crates/web/src/protocol.rs
+index c34eff8..e58381f 100644
+--- a/crates/web/src/protocol.rs
++++ b/crates/web/src/protocol.rs
+@@ -32,6 +32,9 @@ pub fn serve_local_asset(
+     request: &Request<Vec<u8>>,
+ ) -> Response<Cow<'static, [u8]>> {
+     let raw_path = request.uri().path();
++    if raw_path == "/working-clock-air.json" && crate::working_clock::is_clock(root_dir) {
++        return crate::working_clock::handle(request);
++    }
+     let decoded = percent_decode(raw_path);
+     let trimmed = decoded.trim_start_matches('/');
+     let rel = if trimmed.is_empty() {
+diff --git a/crates/web/src/working_clock.rs b/crates/web/src/working_clock.rs
+new file mode 100644
+--- /dev/null
++++ b/crates/web/src/working_clock.rs
+@@ -0,0 +1,235 @@
++//! Working Clock live flights, 2027-01-02. A single fixed-source, read-only
++//! WebView resource for the River District wallpaper. No external listener,
++//! arbitrary destination, shell execution, file writes or resident poller.
++use std::{
++    borrow::Cow,
++    io::Read,
++    path::Path,
++    process::ExitCode,
++    sync::Mutex,
++    time::{Duration, Instant},
++};
++use ureq::tls::{RootCerts, TlsConfig};
++use wry::http::{Request, Response, header};
++
++const FEED: &str = "https://opendata.adsb.fi/api/v3/lat/@LAT@/lon/@LON@/dist/20";
++const LIMIT: u64 = 2 << 20;
++const WINDOW: Duration = Duration::from_secs(120);
++
++pub(crate) fn is_clock(root: &Path) -> bool {
++    let path = root.join("project.json");
++    if !path
++        .metadata()
++        .is_ok_and(|m| m.is_file() && m.len() <= 65536)
++    {
++        return false;
++    }
++    let Ok(data) = std::fs::read(path) else {
++        return false;
++    };
++    let Ok(value) = serde_json::from_slice::<serde_json::Value>(&data) else {
++        return false;
++    };
++    value["title"] == "Working Clock · River District"
++        && value["file"] == "index.html"
++        && value["general"]["properties"]["localflights"]["type"] == "bool"
++}
++
++struct Snapshot {
++    status: u16,
++    body: Vec<u8>,
++    retry: Option<u64>,
++}
++impl Snapshot {
++    fn empty(status: u16) -> Self {
++        Self {
++            status,
++            body: Vec::new(),
++            retry: None,
++        }
++    }
++    fn reply(&self) -> Response<Cow<'static, [u8]>> {
++        let mut b = Response::builder()
++            .status(self.status)
++            .header(header::CONTENT_TYPE, "application/json")
++            .header(header::CACHE_CONTROL, "no-store")
++            .header("X-Content-Type-Options", "nosniff")
++            .header("Cross-Origin-Resource-Policy", "same-origin");
++        if let Some(retry) = self.retry {
++            b = b.header(header::RETRY_AFTER, retry.to_string());
++        }
++        b.body(Cow::Owned(self.body.clone())).unwrap_or_default()
++    }
++}
++fn download() -> Option<Snapshot> {
++    let agent = ureq::Agent::config_builder()
++        .https_only(true)
++        .max_redirects(0)
++        .max_redirects_will_error(false)
++        .http_status_as_error(false)
++        .proxy(None)
++        .timeout_global(Some(Duration::from_secs(9)))
++        .tls_config(
++            TlsConfig::builder()
++                .root_certs(RootCerts::PlatformVerifier)
++                .build(),
++        )
++        .build()
++        .new_agent();
++    let response = agent
++        .get(FEED)
++        .header("Accept", "application/json")
++        .header("User-Agent", "WorkingClock-FrameRust/1.0")
++        .call()
++        .ok()?;
++    let status = response.status().as_u16();
++    match status {
++        429 | 503 | 400 | 401 | 403 => {
++            let retry = if matches!(status, 429 | 503) {
++                response
++                    .headers()
++                    .get("retry-after")
++                    .and_then(|v| v.to_str().ok())
++                    .and_then(|s| s.parse::<u32>().ok())
++                    .map(u64::from)
++                    .unwrap_or(900)
++                    .max(120)
++            } else {
++                3600
++            };
++            return Some(Snapshot {
++                status,
++                body: Vec::new(),
++                retry: Some(retry),
++            });
++        }
++        200 => {}
++        _ => return None,
++    }
++    if !response
++        .headers()
++        .get("content-type")?
++        .to_str()
++        .ok()?
++        .to_ascii_lowercase()
++        .starts_with("application/json")
++    {
++        return None;
++    }
++    let mut body = Vec::new();
++    response
++        .into_body()
++        .into_reader()
++        .take(LIMIT + 1)
++        .read_to_end(&mut body)
++        .ok()?;
++    if body.len() as u64 > LIMIT {
++        return None;
++    }
++    let obj = serde_json::from_slice::<serde_json::Value>(&body).ok()?;
++    if !obj["ac"].is_array() || !obj["now"].is_u64() {
++        return None;
++    }
++    Some(Snapshot {
++        status,
++        body,
++        retry: None,
++    })
++}
++
++struct RequestState {
++    started: Instant,
++    answer: Option<Snapshot>,
++}
++static LATEST: Mutex<Option<RequestState>> = Mutex::new(None);
++
++pub(crate) fn handle(request: &Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
++    if request.method() != "GET" || request.uri().query().is_some() || !request.body().is_empty() {
++        return Snapshot::empty(405).reply();
++    }
++    let Ok(mut state) = LATEST.lock() else {
++        return Snapshot::empty(503).reply();
++    };
++    if let Some(previous) = state.as_ref() {
++        let age = previous.started.elapsed();
++        let Some(data) = &previous.answer else {
++            return Snapshot::empty(202).reply();
++        };
++        let wait = data.retry.map(Duration::from_secs).unwrap_or(WINDOW);
++        if age < wait {
++            if age < Duration::from_secs(18) {
++                return data.reply();
++            }
++            let status = if wait - age < Duration::from_secs(5) {
++                202
++            } else {
++                204
++            };
++            return Snapshot::empty(status).reply();
++        }
++    }
++    *state = Some(RequestState {
++        started: Instant::now(),
++        answer: None,
++    });
++    let launch = std::thread::Builder::new()
++        .name("clock-air".into())
++        .spawn(|| {
++            let answer = download().unwrap_or_else(|| Snapshot::empty(502));
++            if let Ok(mut state) = LATEST.lock()
++                && let Some(s) = state.as_mut()
++            {
++                s.answer = Some(answer);
++            }
++        });
++    if launch.is_err() {
++        *state = None;
++        return Snapshot::empty(503).reply();
++    }
++    Snapshot::empty(202).reply()
++}
++
++/// One-shot check of the actual worker and provider, without starting a wallpaper.
++pub fn check() -> ExitCode {
++    let Some(root) = std::env::args_os().nth(2) else {
++        return ExitCode::FAILURE;
++    };
++    if !is_clock(Path::new(&root)) {
++        eprintln!("Select the River District project folder.");
++        return ExitCode::FAILURE;
++    }
++    let req = Request::builder()
++        .uri("https://frame.localhost/working-clock-air.json")
++        .body(vec![])
++        .unwrap_or_default();
++    for _ in 0..60 {
++        let result = crate::protocol::serve_local_asset(Path::new(&root), &req);
++        match result.status().as_u16() {
++            202 => std::thread::sleep(Duration::from_millis(200)),
++            200 => {
++                let Ok(obj) = serde_json::from_slice::<serde_json::Value>(result.body()) else {
++                    return ExitCode::FAILURE;
++                };
++                let now = std::time::SystemTime::now()
++                    .duration_since(std::time::UNIX_EPOCH)
++                    .unwrap_or_default()
++                    .as_millis();
++                let age = now.abs_diff(obj["now"].as_u64().unwrap_or_default() as u128);
++                println!(
++                    "Working Clock Air | HTTP 200 | snapshot age {} ms | {} regional records",
++                    age,
++                    obj["ac"].as_array().map_or(0, Vec::len)
++                );
++                if age <= 25000 && handle(&req).status().as_u16() == 200 {
++                    return ExitCode::SUCCESS;
++                }
++                return ExitCode::FAILURE;
++            }
++            n => {
++                eprintln!("Working Clock Air | HTTP {n}");
++                return ExitCode::FAILURE;
++            }
++        }
++    }
++    ExitCode::FAILURE
++}

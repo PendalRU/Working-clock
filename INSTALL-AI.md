@@ -1,6 +1,10 @@
 # Working Clock · AI quick install
 
-Use a local checkout of [PendalRU/Working-clock](https://github.com/PendalRU/Working-clock). Keep the directory structure and default ESPHome build path. Use one checkout per device. Keep credentials, raw configuration output, generated C++ and firmware private.
+Use a local checkout of [PendalRU/Working-clock](https://github.com/PendalRU/Working-clock). Confirm the target first.
+
+**Windows desktop** — Skip ESPHome, USB and device configuration. Preserve the entire `desktop/Clock` directory in a stable location, backing up any existing installation. Use [Wallpaper Engine](desktop/README.md#wallpaper-engine) to import `index.html` as a web wallpaper, or [Frame Rust](desktop/README.md#frame-rust) to import its containing folder with `project.json`. Check local time, settings and **Scene → Flight · example**, then restore **Automatic**. Verify the applied desktop separately from the browser preview. Leave network features off unless requested. [Optional live flights](desktop/air/README.md) need a separate source build for Frame Rust. Stop here.
+
+**Physical clock** — Keep the directory structure and default ESPHome build path. Use one checkout per device. Keep credentials, raw configuration output, generated C++ and firmware private.
 
 | Device | Home Assistant CFG | Standalone CFG | HOST | Direct Wi-Fi |
 |---|---|---|---|---|

@@ -1,0 +1,554 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self'">
+<title>River District · Wallpaper Engine controls</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#eaf1ff;background:#0d1222;font:16px/1.6 "Segoe UI",system-ui,sans-serif}
+main{width:min(720px,94%);margin:5vh auto 2rem;border:1px solid #343953;border-radius:20px;overflow:hidden;background:#171d33}
+img{width:100%;height:clamp(115px,26vw,198px);object-fit:cover;object-position:50% 70%;display:block}
+article{padding:clamp(18px,4vw,36px)}
+small{font-size:.77rem;letter-spacing:.13em;text-transform:uppercase;color:#ffca76;font-weight:700}
+h1{font-size:clamp(24px,5vw,36px);line-height:1.15;margin:8px 0 18px;letter-spacing:-.03em}
+p,li{color:#c6cfe2}strong{color:#f5f8ff}ol{padding-left:24px}li{margin:10px 0}li::marker{font-weight:bold;color:#88e8e8}
+input{max-width:100%;margin:12px 0 0;font:inherit}
+input::file-selector-button,a{background:#83e5e2;font:inherit;color:#102334;font-weight:600;border:0;border-radius:8px;padding:9px 14px;cursor:pointer;text-decoration:none}
+a{display:inline-block}a[hidden]{display:none}
+#status{padding:12px 16px;color:#90e9ed;background:#0c1327;border-radius:8px}
+footer{color:#9baac5;font-size:14px;margin-top:1.1em}
+</style>
+<main>
+<img alt="" src="Clock/preview.png">
+<article>
+<small>Working Clock &nbsp; / &nbsp; River District</small>
+<h1>Wallpaper Engine controls</h1>
+<p>Use this after importing the web wallpaper if its settings are missing from the library.</p>
+<ol>
+<li>In the editor, choose <strong>Edit → Open in Explorer</strong>. Save your project, then exit Wallpaper Engine.</li>
+<li>Back up the imported <strong>project.json</strong> outside the project. Choose that file below. You can also use its backup copy.
+<br><input type="file" id="source" accept=".json" aria-label="Imported project.json"></li>
+<li>Download the updated file, put it in the imported folder as <strong>project.json</strong> and reopen Wallpaper Engine.</li>
+</ol>
+<p id="status" role="status">Waiting for the imported project.json</p>
+<a id="save" download="project.json" hidden>Download project.json</a>
+<footer>Works offline. The original file stays untouched. Existing settings are kept.</footer>
+</article>
+</main>
+<script src="merge.js"></script>
+<script>
+'use strict';
+const fields={
+  "sectionlayout": {
+    "type": "text",
+    "text": "Layout",
+    "value": ""
+  },
+  "detail": {
+    "type": "combo",
+    "text": "City detail",
+    "value": "4",
+    "options": [
+      {
+        "value": "4",
+        "label": "Ultra"
+      },
+      {
+        "value": "3",
+        "label": "High"
+      },
+      {
+        "value": "2",
+        "label": "Medium"
+      },
+      {
+        "value": "1",
+        "label": "Classic"
+      }
+    ]
+  },
+  "clockx": {
+    "type": "slider",
+    "text": "Clock X (%)",
+    "value": 50,
+    "min": 0,
+    "max": 100,
+    "fraction": false
+  },
+  "clocky": {
+    "type": "slider",
+    "text": "Clock Y (%)",
+    "value": 43,
+    "min": 0,
+    "max": 100,
+    "fraction": false
+  },
+  "zoom": {
+    "type": "slider",
+    "text": "Pixel scale (%)",
+    "value": 100,
+    "min": 75,
+    "max": 120,
+    "fraction": false
+  },
+  "clearance": {
+    "type": "slider",
+    "text": "Taskbar space (%)",
+    "value": 6,
+    "min": 0,
+    "max": 15,
+    "fraction": false
+  },
+  "seconds": {
+    "type": "bool",
+    "text": "Seconds on pavement",
+    "value": true
+  },
+  "calendar": {
+    "type": "bool",
+    "text": "Date and temperature",
+    "value": true
+  },
+  "hours": {
+    "type": "color",
+    "text": "Hours",
+    "value": "0.654902 0.874510 0.972549"
+  },
+  "minutes": {
+    "type": "color",
+    "text": "Minutes",
+    "value": "1.000000 0.745098 0.337255"
+  },
+  "sectionsky": {
+    "type": "text",
+    "text": "Sky",
+    "value": ""
+  },
+  "light": {
+    "type": "combo",
+    "text": "Light",
+    "value": "auto",
+    "options": [
+      {
+        "value": "auto",
+        "label": "Local time"
+      },
+      {
+        "value": "day",
+        "label": "Day"
+      },
+      {
+        "value": "sunset",
+        "label": "Sunset"
+      },
+      {
+        "value": "night",
+        "label": "Night"
+      }
+    ]
+  },
+  "sky": {
+    "type": "combo",
+    "text": "Weather",
+    "value": "fair",
+    "options": [
+      {
+        "value": "fair",
+        "label": "Passing clouds"
+      },
+      {
+        "value": "clear",
+        "label": "Clear"
+      },
+      {
+        "value": "cloudy",
+        "label": "Overcast"
+      },
+      {
+        "value": "rain",
+        "label": "Rain"
+      },
+      {
+        "value": "snow",
+        "label": "Snow"
+      },
+      {
+        "value": "thunder",
+        "label": "Thunderstorm"
+      },
+      {
+        "value": "live",
+        "label": "Live by city"
+      }
+    ]
+  },
+  "city": {
+    "type": "textinput",
+    "text": "City",
+    "value": "",
+    "condition": "sky.value == \"live\""
+  },
+  "weatherprivacy": {
+    "type": "text",
+    "value": "",
+    "alerttype": "info",
+    "text": "Live weather sends the city name and approximate city coordinates to Open-Meteo.",
+    "condition": "sky.value == \"live\""
+  },
+  "wind": {
+    "type": "slider",
+    "text": "Wind (km/h)",
+    "value": 12,
+    "min": -60,
+    "max": 60,
+    "fraction": false,
+    "condition": "sky.value != \"live\""
+  },
+  "celestial": {
+    "type": "bool",
+    "text": "Sun and Moon",
+    "value": true
+  },
+  "lights": {
+    "type": "bool",
+    "text": "Window lights",
+    "value": true
+  },
+  "season": {
+    "type": "bool",
+    "text": "Seasonal colors",
+    "value": true
+  },
+  "sectionstreetlife": {
+    "type": "text",
+    "text": "Street life",
+    "value": ""
+  },
+  "scene": {
+    "type": "combo",
+    "text": "Scene",
+    "value": "all",
+    "options": [
+      {
+        "value": "all",
+        "label": "Automatic"
+      },
+      {
+        "value": "flight",
+        "label": "Flight · example"
+      },
+      {
+        "value": "giants",
+        "label": "Godzilla vs Kong"
+      },
+      {
+        "value": "nyan",
+        "label": "Nyan Cat"
+      },
+      {
+        "value": "supervisor",
+        "label": "Site inspection"
+      },
+      {
+        "value": "coffee",
+        "label": "Coffee break"
+      },
+      {
+        "value": "nap",
+        "label": "Nap"
+      },
+      {
+        "value": "wrench",
+        "label": "Lost wrench"
+      },
+      {
+        "value": "robot",
+        "label": "Robot"
+      },
+      {
+        "value": "umbrella",
+        "label": "Wind and rain"
+      },
+      {
+        "value": "snowman",
+        "label": "Snowman"
+      },
+      {
+        "value": "dropin",
+        "label": "Drop on arrival"
+      },
+      {
+        "value": "dropout",
+        "label": "Drop on return"
+      },
+      {
+        "value": "dance",
+        "label": "Dance"
+      },
+      {
+        "value": "van",
+        "label": "Service van · example"
+      },
+      {
+        "value": "truck",
+        "label": "Download · example"
+      },
+      {
+        "value": "bus",
+        "label": "City bus"
+      },
+      {
+        "value": "taxi",
+        "label": "Taxi"
+      },
+      {
+        "value": "bike",
+        "label": "Bicycle"
+      },
+      {
+        "value": "flock",
+        "label": "Flock"
+      },
+      {
+        "value": "balloon",
+        "label": "Hot air balloon"
+      },
+      {
+        "value": "star",
+        "label": "Shooting star"
+      },
+      {
+        "value": "meteors",
+        "label": "Meteor shower"
+      },
+      {
+        "value": "ufo",
+        "label": "UFO"
+      },
+      {
+        "value": "dinosaur",
+        "label": "Dinosaur"
+      },
+      {
+        "value": "fireworks",
+        "label": "Fireworks"
+      },
+      {
+        "value": "perch0",
+        "label": "Digit · Blue tit"
+      },
+      {
+        "value": "perch1",
+        "label": "Digit · Robin"
+      },
+      {
+        "value": "perch2",
+        "label": "Digit · Pigeon"
+      },
+      {
+        "value": "lamp0",
+        "label": "Lamp · Blue tit"
+      },
+      {
+        "value": "lamp1",
+        "label": "Lamp · Robin"
+      },
+      {
+        "value": "lamp2",
+        "label": "Lamp · Pigeon"
+      },
+      {
+        "value": "bird0",
+        "label": "Street · Blue tit"
+      },
+      {
+        "value": "bird1",
+        "label": "Street · Robin"
+      },
+      {
+        "value": "bird2",
+        "label": "Street · Pigeon"
+      },
+      {
+        "value": "forecast",
+        "label": "Forecast · demo"
+      },
+      {
+        "value": "air",
+        "label": "Air check · demo"
+      },
+      {
+        "value": "airout",
+        "label": "Air out · demo"
+      },
+      {
+        "value": "airok",
+        "label": "Air OK · demo"
+      },
+      {
+        "value": "wash",
+        "label": "Washing · demo"
+      },
+      {
+        "value": "washdone",
+        "label": "Wash done · demo"
+      },
+      {
+        "value": "dryer",
+        "label": "Dryer done · demo"
+      },
+      {
+        "value": "open",
+        "label": "Open door · demo"
+      },
+      {
+        "value": "doorbell",
+        "label": "Doorbell · demo"
+      },
+      {
+        "value": "home",
+        "label": "Welcome home · demo"
+      },
+      {
+        "value": "nextalarm",
+        "label": "Next alarm · demo"
+      },
+      {
+        "value": "alarm",
+        "label": "Alarm · demo"
+      },
+      {
+        "value": "snooze",
+        "label": "Snooze · demo"
+      },
+      {
+        "value": "tap",
+        "label": "Tap test · demo"
+      }
+    ]
+  },
+  "flightboardx": {
+    "type": "slider",
+    "text": "Flight board X (%)",
+    "value": 100,
+    "min": 0,
+    "max": 100,
+    "fraction": false
+  },
+  "flightboardy": {
+    "type": "slider",
+    "text": "Flight board Y (%)",
+    "value": 0,
+    "min": 0,
+    "max": 100,
+    "fraction": false
+  },
+  "animate": {
+    "type": "bool",
+    "text": "Clock workers",
+    "value": true
+  },
+  "events": {
+    "type": "combo",
+    "text": "Visitors",
+    "value": "calm",
+    "options": [
+      {
+        "value": "off",
+        "label": "Off"
+      },
+      {
+        "value": "calm",
+        "label": "Every 2–5 min"
+      },
+      {
+        "value": "busy",
+        "label": "Frequent"
+      },
+      {
+        "value": "demo",
+        "label": "Showreel"
+      }
+    ]
+  },
+  "newyear": {
+    "type": "bool",
+    "text": "New Year fireworks",
+    "value": true
+  },
+  "music": {
+    "type": "combo",
+    "text": "Dance",
+    "value": "off",
+    "options": [
+      {
+        "value": "off",
+        "label": "Off"
+      },
+      {
+        "value": "player",
+        "label": "Music player"
+      },
+      {
+        "value": "on",
+        "label": "Always"
+      }
+    ]
+  },
+  "seed": {
+    "type": "slider",
+    "text": "City variation",
+    "value": 37,
+    "min": 1,
+    "max": 100,
+    "fraction": false
+  },
+  "limit": {
+    "type": "combo",
+    "text": "Frame limit",
+    "value": "30",
+    "options": [
+      {
+        "value": "15",
+        "label": "15 fps"
+      },
+      {
+        "value": "20",
+        "label": "20 fps"
+      },
+      {
+        "value": "25",
+        "label": "25 fps"
+      },
+      {
+        "value": "30",
+        "label": "30 fps"
+      },
+      {
+        "value": "60",
+        "label": "60 fps"
+      }
+    ]
+  }
+};
+const input=document.querySelector('#source'),save=document.querySelector('#save'),statusLine=document.querySelector('#status');
+input.onchange=async()=>{
+  if(save.hasAttribute('href'))URL.revokeObjectURL(save.href);
+  save.hidden=true;
+  save.removeAttribute('href');
+  const file=input.files[0];
+  if(!file){statusLine.textContent='Choose your imported project.json.';return}
+  try{
+    if(file.size>2097152)throw Error('Choose a project.json file under 2 MB.');
+    const result=WCMerge(await file.arrayBuffer(),fields);
+    if(input.files[0]!==file)return;
+    if(!result.added){statusLine.textContent='All controls are already present.';return}
+    const project=JSON.parse(new TextDecoder().decode(result.bytes));
+    save.href=URL.createObjectURL(new Blob([result.bytes],{type:'application/json'}));
+    save.hidden=false;
+    statusLine.textContent='Ready for “'+(project.title||'Untitled')+'”. Check the project name before saving.';
+  }catch(e){statusLine.textContent=e.message}
+};
+</script>
+</html>
