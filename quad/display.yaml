@@ -32,6 +32,7 @@ esphome:
     - pocket/include/QuadSparks.hpp
     - quad/include/QuadLayout.hpp
     - quad/include/QuadBuffer.hpp
+    - quad/include/QuadFlight.hpp
     - quad/include/QuadFace.hpp
     - quad/include/QuadColor.hpp
 esp32:

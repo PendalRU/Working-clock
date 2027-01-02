@@ -33,6 +33,26 @@ Open the ESPHome device in Home Assistant or the standalone web page.
 
 If four copies of the time appear, check that the installed filename ends in `-128.yaml`. For missing quarters, disconnect power and check the first broken link in the chain.
 
+## Flight board
+
+<p align="center">
+  <img src="../media/flight-128.gif" width="512" alt="A sample plane flies to Paris while the top of the clock shows 10668 m, 826 km/h, departure from Dublin and a route marker">
+</p>
+
+The **Home Assistant** edition can show nearby aircraft. The date and temperature fade out for 14 seconds. Read the top row from left to right.
+
+| Label | Example | Meaning |
+|---|---|---|
+| **ALT (M)** | 10668 | Barometric altitude in meters |
+| **KM/H** | 826 | Speed over the ground in kilometers per hour |
+| **FROM** | DUBLIN | Departure city, or the airport code if available. Long names scroll. A missing label appears as two dashes. |
+
+The small gold plane on the line marks the estimated fraction of the trip completed when the flight was detected. The solid line leads from the departure airport to the marker. The dotted line continues toward the destination. The large jet flies behind the digits with **PARIS** above it. Its direction follows the aircraft's track, even when it flies right to left.
+
+Enable **Air traffic → Live** and [install the optional feed](../home-assistant/README.md#live-flyovers). To see the flight board on an existing installation, [update the firmware](../INSTALL.md#wi-fi-updates) and both flight package files. Use `esphome.crew128_flyover_details` for the board. The earlier `esphome.crew128_flyover_to` action still shows the cities alone.
+
+[Try the sample flight](../home-assistant/README.md#try-a-sample-flight) · [Compare all four displays](../README.md#flights-over-your-city)
+
 ## Display driver
 
 [display.yaml](display.yaml) drives a single 256 × 64 chain. [QuadLayout.hpp](include/QuadLayout.hpp) maps the 128 × 128 frame into cable order. The RGB888 buffer lives in PSRAM. The display uses a 16 MHz pixel clock, 7-bit linear output and a minimum refresh target of 120 Hz. [QuadColor.hpp](include/QuadColor.hpp) handles LED brightness and color correction.

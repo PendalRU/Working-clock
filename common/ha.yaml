@@ -1,3 +1,7 @@
+substitutions:
+  # The four-panel build also clears any previous board on a city-only pass.
+  flight_receiver: "crew::city::life.pass"
+
 api:
   actions:
     - action: city_status
@@ -24,7 +28,7 @@ api:
       then:
         - lambda: |-
             if(id(air_traffic).active_index().value_or(0)==1 && id(screen_on).state && id(animate).state)
-              crew::city::life.pass(${takeoff_time},heading,city.c_str(),paint,origin.c_str());
+              ${flight_receiver}(${takeoff_time},heading,city.c_str(),paint,origin.c_str());
     - action: music_gate
       variables:
         mode: int

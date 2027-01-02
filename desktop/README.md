@@ -52,6 +52,18 @@ The clock is positioned on the right in this example. The fight stays in the cit
 
 </details>
 
+## Flights over River District
+
+![A pixel airliner flies behind the clock over the river. Its destination follows the plane while the full flight board stays in the corner.](../media/flight-desktop.gif)
+
+**Street life → Scene → Flight · example** plays Dublin → Paris offline. The jet crosses the screen in 14 seconds. Its lights blink, two trails fade behind it and **PARIS** travels above the fuselage. Select **Automatic** to return to the normal city.
+
+![The full DEMO board for EIN524, Dublin to Paris, with a marker at 59 percent and 318 km remaining](../media/flight-board.png)
+
+On **Ultra**, the full board has room for the callsign, airline, aircraft type and registration. The airport codes and cities flank an estimated route position. The bottom row shows altitude, ground speed, track and estimated times. The marker holds its position for the whole pass. Lower detail settings and smaller layouts use a compact board. Move the board with **Flight board X / Y** if it covers the clock or a desktop icon.
+
+[Read the sample board](../README.md#desktop--river-district) · [Enable live aircraft on Frame Rust](air/README.md)
+
 ## What connects to the internet?
 
 - **Default** — The clock and scene previews use local files. Household notifications, the download truck, alarm cards and sample flights demonstrate the animations with example data. They do not monitor your PC or connect to Home Assistant.

@@ -22,7 +22,8 @@ automation:
           radius_km: 20
           clocks:
             - {prefix: segmentcrew, send: esphome.crew64_flyover_to, pocket: false}
-            # - {prefix: segmentcrew_128, send: esphome.crew128_flyover_to, pocket: false}
+            # Use crew128_flyover_to for older firmware or city labels only.
+            # - {prefix: segmentcrew_128, send: esphome.crew128_flyover_details, pocket: false}
             # - {prefix: pocket_crew, send: esphome.crew_cyd_flyover, pocket: true}
       - variables:
           ready: &available_clocks >-
@@ -67,8 +68,12 @@ automation:
           sequence:
             - action: "{{ repeat.item }}"
               continue_on_error: true
-              data:
-                heading: "{{ flight.heading }}"
-                city: "{{ flight.city }}"
-                origin: "{{ flight.origin }}"
-                paint: "{{ flight.paint }}"
+              # Only the 128 × 128 board accepts the three extra fields.
+              data: >-
+                {% set common = dict(heading=flight.heading, city=flight.city, paint=flight.paint) -%}
+                {% if repeat.item.endswith('_flyover_details') -%}
+                  {{ dict(common, origin=flight.board_origin, altitude_m=flight.altitude_m,
+                          speed_kmh=flight.speed_kmh, progress_pct=flight.progress_pct) }}
+                {%- else -%}
+                  {{ dict(common, origin=flight.origin) }}
+                {%- endif %}

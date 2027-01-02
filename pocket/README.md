@@ -67,9 +67,18 @@ On a 2.8″ ST7789V unit running the Home Assistant firmware, **Frame rate** mea
 - **Screen backlight** multiplies the day or night brightness. Both **Display** and the backlight must be on. **Rotation** supports 0° and 180°.
 - **Alarm enabled** starts off. Double-tap while ringing to snooze for nine minutes or hold for 1.5 seconds to stop. Local alarm audio requires a speaker connected to the board amplifier. Without a speaker, the alarm still appears on screen.
 
+## Flights on the touch LCD
+
+<p align="center">
+  <img src="../media/flight-pocket.gif" width="480" alt="A plane travels behind the time on Pocket Crew, with FROM DUBLIN above the clock and PARIS above the aircraft">
+</p>
+
+On Pocket Crew, **FROM DUBLIN** fades in where the date normally sits. Long departure names can take over the weekday and scroll beside the temperature. If the origin is unknown, the calendar stays in place. The destination moves above the jet through the gaps in the digits. After the 14-second pass the normal header returns.
+
+Use the **Home Assistant** firmware. Switch on **Air traffic**, **Display**, **Animation** and **Screen backlight**. [Set up the live feed](../home-assistant/README.md#live-flyovers) or [try a sample flight](../home-assistant/README.md#try-a-sample-flight). The [larger LED and desktop boards](../README.md#flights-over-your-city) also show altitude and ground speed.
+
 ## Home Assistant extras
 
-- **Air traffic** accepts real routes from the optional [flight package](../home-assistant/clock_flights.yaml). Review the [lookup script](../home-assistant/clock_flights.py) and the [setup guide](../home-assistant/README.md) before enabling external lookups. Select the Pocket Crew entry for this display. The origin replaces the date when available, and the destination travels with the plane behind the digits.
 - **Google speaker** needs an automation to play audio on the selected receiver. Adapt the [Cast example](../home-assistant/working_clock.yaml) to the Pocket Crew **Alarm state** and **Alarm route** entities. The four route names stay `Speaker 1` through `Speaker 4` even if you customize the labels.
 - **Mirror LED alerts** is optional. If you have a second clock, point the two mirror substitutions to its **Now showing** and **Alarm time** entities. This mirrors visuals only. Each alarm and its touch controls stay local.
 

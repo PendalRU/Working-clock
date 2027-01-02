@@ -216,7 +216,9 @@ On Pocket Crew and the 128 × 128 wall, choose **Auto** for the full storm effec
 - On LED, try **City preview → Weather and air**. For unreliable knocks, turn on **Knock calibration** and watch the graph. Use **Knock sensitivity → Custom** and lower **Knock threshold** to detect lighter taps. Exit calibration to use the gesture.
 - On Pocket Crew, use **Weather and air** in Home Assistant or **Weather** in Standalone. See the [touch guide](pocket/README.md#double-tap-forecast).
 
-**Home Assistant** reads the current state and wind and cloud attributes of `weather_entity`. Choose a provider that reports these attributes. For the three forecast readings, install the [forecast package](home-assistant/README.md#forecast-on-demand) with an hourly provider reporting °C. For real aircraft with origin and destination labels, see [live flyovers](home-assistant/README.md#live-flyovers). Both feeds are optional.
+**Home Assistant** reads the current state and wind and cloud attributes of `weather_entity`. Choose a provider that reports these attributes. For the three forecast readings, install the [forecast package](home-assistant/README.md#forecast-on-demand) with an hourly provider reporting °C.
+
+**Nearby flights** are optional. [Compare the four animations](README.md#flights-over-your-city) or [try a local sample](home-assistant/README.md#try-a-sample-flight) on a paired Home Assistant clock. For real aircraft, install the [live flight package](home-assistant/README.md#live-flyovers). To add altitude, speed and route progress to an existing 128 × 128 installation, update the firmware and both flight package files, then use `esphome.crew128_flyover_details`. Existing `flyover_to` automations keep the city labels.
 
 **Standalone** has an optional [Open-Meteo](https://open-meteo.com/en/docs) client. It starts disabled. No API key, account or local server is required for personal use.
 

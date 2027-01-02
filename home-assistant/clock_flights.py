@@ -84,7 +84,7 @@ CITY_NAMES = {
 
 def city_name(airport):
     code = airport.get("iata_code")
-    if code in CITY_NAMES:
+    if isinstance(code, str) and code in CITY_NAMES:
         return CITY_NAMES[code]
     name = airport.get("municipality")
     if not isinstance(name, str):
@@ -98,10 +98,22 @@ def city_name(airport):
     return name if re.fullmatch(r"[A-Z][A-Z -]{0,22}[A-Z]", name) else ""
 
 
-def destination(data, flight, position, heading):
+def airport_code(airport):
+    # Fallback for the FROM column on the detailed panel only.
+    for field, pattern in (("iata_code", r"[A-Z]{3}"), ("icao_code", r"[A-Z]{4}")):
+        value = airport.get(field)
+        if isinstance(value, str):
+            code = value.strip().upper()
+            if re.fullmatch(pattern, code) and code not in {
+                    "NIL", "TBD", "UNK", "NULL", "NONE", "UNKN", "XXXX", "ZZZZ"}:
+                return code
+    return ""
+
+
+def verified_route(data, flight, position, heading):
     route = data["response"]["flightroute"]
     if (route.get("callsign_icao") or route.get("callsign")) != flight or route.get("midpoint"):
-        return ""
+        return None
     origin, dest = route["origin"], route["destination"]
     def coords(airport):
         lat, lon = airport["latitude"], airport["longitude"]
@@ -110,19 +122,27 @@ def destination(data, flight, position, heading):
         return lat, lon
     start, end = coords(origin), coords(dest)
     if start == end:
-        return ""
+        return None
+    covered = distance(*position, *start)
     remaining = distance(*position, *end)
     # Callsigns get reused. Reject implausible detours and opposing courses.
     # Near the airport allow for turns in the approach pattern.
-    if distance(*position, *start) + remaining > 1.15 * distance(*start, *end) + 150:
-        return ""
+    total = covered + remaining
+    if not total or total > 1.15 * distance(*start, *end) + 150:
+        return None
     lat, lon = map(math.radians, position)
     y, x = map(math.radians, end)
     bearing = math.degrees(math.atan2(math.sin(x-lon)*math.cos(y),
         math.cos(lat)*math.sin(y)-math.sin(lat)*math.cos(y)*math.cos(x-lon)))
     if remaining > 65 and abs((heading-bearing+180) % 360-180) > 70:
-        return ""
-    return city_name(dest)
+        return None
+    city = city_name(dest)
+    if not city:
+        return None
+    # Estimate progress from the two great-circle legs at the observed position.
+    label = city_name(origin)
+    return {"city": city, "origin": label, "board_origin": label or airport_code(origin),
+            "progress_pct": round(100 * covered / total)}
 
 
 def lookup(flight, position, heading):
@@ -133,10 +153,7 @@ def lookup(flight, position, heading):
         data, pause = request("api.adsbdb.com", "/v0/callsign/" + flight, 4, 65536)
         if pause:
             return None, pause
-        city = destination(data, flight, position, heading)
-        if city:
-            origin = city_name(data["response"]["flightroute"]["origin"])
-            return (city, origin), 0
+        return verified_route(data, flight, position, heading), 0
     except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError, AttributeError, RecursionError):
         pass
     return None, 0
@@ -172,7 +189,9 @@ def nearest(data, home, now, recent, radius_km):
         if any(k in recent for k in keys):
             continue
         limit = km
-        best = round(a["track"]) % 360, keys, flight, (a["lat"], a["lon"])
+        # ADS-B reports barometric altitude in feet and ground speed in knots.
+        best = (round(a["track"]) % 360, keys, flight, (a["lat"], a["lon"]),
+                round(a["alt_baro"] * 0.3048), round(a["gs"] * 1.852))
     return best
 
 
@@ -195,7 +214,7 @@ def poll(home, radius_km, state):
         candidate = nearest(data, home, time.time(), excluded, radius_km)
         if not candidate:
             break
-        heading, keys, flight, position = candidate
+        heading, keys, flight, position, altitude, speed = candidate
         route, retry = lookup(flight, position, heading)
         if retry:
             state["retry"] = retry
@@ -205,7 +224,8 @@ def poll(home, radius_km, state):
             if nearest(data, home, time.time(), excluded, radius_km) != candidate:
                 break
             recent.update(dict.fromkeys(keys, time.time()))
-            return {"heading": heading, "city": route[0], "origin": route[1], "paint": int(keys[1][-1], 16)}
+            return {**route, "heading": heading, "paint": int(keys[1][-1], 16),
+                    "altitude_m": altitude, "speed_kmh": speed}
         excluded.update(dict.fromkeys(keys, now))
     return {}
 

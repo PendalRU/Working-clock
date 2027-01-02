@@ -110,7 +110,9 @@ class Flights(unittest.TestCase):
     def test_sanitized_pass_and_duplicate(self):
         cache = {}
         result = f.poll(HOME, 20, cache)
-        self.assertEqual(result, {"heading": 125, "city": "WROCLAW", "origin": "HAMBURG", "paint": 12})
+        self.assertEqual(result, {"heading": 125, "city": "WROCLAW", "origin": "HAMBURG", "paint": 12,
+                                  "board_origin": "HAMBURG", "progress_pct": 48,
+                                  "altitude_m": 9754, "speed_kmh": 704})
         self.fetch.assert_called_once_with("/v2/point/52/14/130")
         self.lookup.assert_called_once_with("api.adsbdb.com", "/v0/callsign/TST123", 4, 65536)
         for word in ("TST123", "abc012", "52.1"):
@@ -120,16 +122,49 @@ class Flights(unittest.TestCase):
         self.assertFalse(f.poll(HOME, 20, cache))
         self.lookup.assert_called_once()
 
+    def test_action_payloads(self):
+        steps = package("flights")
+        send = steps[-1]["repeat"]["sequence"][0]
+        env = jinja2.Environment(undefined=jinja2.StrictUndefined)
+        template = env.from_string(send["data"])
+        self.lookup.return_value = (route(origin=dict(latitude=53.6, longitude=10,
+                                                       iata_code="HAM", municipality="Unknown")), 0)
+        flight = f.poll(HOME, 20, {})
+        basic = dict(heading=125, city="WROCLAW", origin="", paint=12)
+        board = dict(basic, origin="HAM", altitude_m=9754, speed_kmh=704, progress_pct=48)
+        targets = [row["send"] for row in steps[0]["variables"]["clocks"]]
+        self.assertEqual(targets, ["esphome.crew64_flyover_to", "esphome.crew128_flyover_details",
+                                   "esphome.crew_cyd_flyover"])
+        for action in targets + ["esphome.crew128_flyover_to"]:
+            payload = ast.literal_eval(template.render(flight=flight, repeat={"item": action}))
+            self.assertEqual(payload, board if action == targets[1] else basic)
+        self.fetch.assert_called_once()
+        self.lookup.assert_called_once()
+
+    def test_units_and_route_marker(self):
+        for feet, knots, m, kmh in [(1, 60, 0, 111), (35000, 446, 10668, 826), (60000, 700, 18288, 1296)]:
+            self.traffic["ac"] = [plane(alt_baro=feet, gs=knots)]
+            data = f.poll(HOME, 20, {})
+            self.assertEqual((data["altitude_m"], data["speed_kmh"]), (m, kmh))
+        # A flight crossing the date line still has a short eastbound route.
+        sample = route(origin=dict(latitude=0, longitude=170, icao_code="TEST"),
+                       destination=dict(latitude=0, longitude=-170, municipality="Example"))
+        for lon, pct in [(170, 0), (175, 25), (180, 50), (-175, 75), (-170, 100)]:
+            details = f.verified_route(sample, "TST123", (0, lon), 90)
+            self.assertEqual(details["progress_pct"], pct)
+            self.assertEqual(details["board_origin"], "TEST")
+        self.assertEqual(f.airport_code({"iata_code": [], "icao_code": "ZZZZ"}), "")
+
     def test_reject(self):
         for changes in (dict(alt_baro="ground"), dict(seen_pos=30), dict(flight="?"), dict(dbFlags=1),
                         dict(emergency="lifeguard"), dict(lat=52.3), dict(track=360), dict(type="mlat")):
             self.traffic["ac"] = [plane(**changes)]
             self.assertFalse(f.poll(HOME, 20, {}))
         self.lookup.assert_not_called()
-        self.assertFalse(f.destination(route(), "TST123", HOME, 310))
-        self.assertFalse(f.destination(route(), "TST123", (18, 60), 125))
-        self.assertFalse(f.destination(route(callsign_icao="TST234"), "TST123", HOME, 125))
-        self.assertFalse(f.destination(route(midpoint={"name": "Stop"}), "TST123", HOME, 125))
+        self.assertFalse(f.verified_route(route(), "TST123", HOME, 310))
+        self.assertFalse(f.verified_route(route(), "TST123", (18, 60), 125))
+        self.assertFalse(f.verified_route(route(callsign_icao="TST234"), "TST123", HOME, 125))
+        self.assertFalse(f.verified_route(route(midpoint={"name": "Stop"}), "TST123", HOME, 125))
         for value in (None, "unknown", "N/A", "TBD", "NO DATA", "", "NULL", "NOT AVAILABLE"):
             self.assertFalse(f.city_name(dict(municipality=value)))
 

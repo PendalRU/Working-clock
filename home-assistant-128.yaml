@@ -8,6 +8,7 @@ substitutions:
   indoor_humidity_entity: sensor.clock_example_humidity
   co2_limit_entity: input_number.clock_example_co2_limit
   takeoff_time: "pixel::Schedule::liveTakeoff(millis())"
+  flight_receiver: "quad::air::receive"
   # Change the display labels freely. The automation uses stable slot names.
   speaker_1: "Speaker 1"
   speaker_2: "Speaker 2"
@@ -36,6 +37,21 @@ ota:
     allow_partition_access: false
 
 api:
+  actions:
+    - action: flyover_details
+      variables:
+        heading: int
+        city: string
+        paint: int
+        origin: string
+        altitude_m: int
+        speed_kmh: int
+        progress_pct: int
+      then:
+        - lambda: |-
+            if(id(air_traffic).active_index().value_or(0)==1 && id(screen_on).state && id(animate).state)
+              quad::air::receive(${takeoff_time},heading,city.c_str(),paint,origin.c_str(),
+                                 {altitude_m,speed_kmh,progress_pct});
   encryption:
     key: !secret api_encryption_key
   reboot_timeout: 0s

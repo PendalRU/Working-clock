@@ -95,7 +95,7 @@ homeassistant:
 | Hardware | Example entity prefix | Forecast action | Flyover action |
 |---|---|---|---|
 | LED 64×64 | `segmentcrew` | `esphome.crew64_forecast` | `esphome.crew64_flyover_to` |
-| LED 128×128 | `segmentcrew_128` | `esphome.crew128_forecast` | `esphome.crew128_flyover_to` |
+| LED 128×128 | `segmentcrew_128` | `esphome.crew128_forecast` | `esphome.crew128_flyover_details` |
 | Pocket Crew | `pocket_crew` | `esphome.crew_cyd_forecast` | `esphome.crew_cyd_flyover` |
 
 Check the configuration before restarting Home Assistant. Run **Working Clock forecast** once and inspect the clock's **Forecast data** diagnostic. Double knock the LED enclosure with knock detection enabled, or double tap the Pocket touchscreen. During a ringing alarm this gesture snoozes the alarm. From Home Assistant use **City preview → Weather and air** on LED or press **Weather and air** on Pocket.
@@ -104,14 +104,63 @@ Check the configuration before restarting Home Assistant. Run **Working Clock fo
 
 ## Live flyovers
 
+[Watch the four animations](../README.md#flights-over-your-city) · [Send a local example](#try-a-sample-flight)
+
+The same nearby flight can appear on every available clock. A jet and its destination pass behind the digits for 14 seconds. The actual ground track sets the direction. Tracks of 0–179° fly right and 180–359° fly left. The colors are decorative.
+
+| Screen | What you see above the time | Action |
+|---|---|---|
+| [LED 64 × 64](../media/flight-64.gif) | Temperature and departure city. **FROM** appears if it fits. | `esphome.crew64_flyover_to` |
+| [LED 128 × 128](../quad/README.md#flight-board) | Altitude in meters, ground speed in km/h, departure city or airport code and a route progress marker. | `esphome.crew128_flyover_details` |
+| [Pocket Crew](../pocket/README.md#flights-on-the-touch-lcd) | Temperature, weekday and departure city. A long name can use the weekday space. | `esphome.crew_cyd_flyover` |
+
+On the **128 × 128** board, the marker estimates trip progress from two straight-line distances, departure to aircraft and aircraft to destination. It shows the first distance as a fraction of their sum. The reading stays fixed during the animation. The two smaller displays keep the calendar if the origin label is unavailable.
+
+### Set up nearby flights
+
 This optional feed uses Home Assistant's [Shell Command](https://www.home-assistant.io/integrations/shell_command/) integration and Python 3 on Linux. It needs no long-lived Home Assistant token or additional Python packages. Review [clock_flights.py](clock_flights.py) before installing it. A shell command runs with Home Assistant's permissions, including root inside the Home Assistant OS container.
 
 1. Place `clock_flights.py` beside `configuration.yaml`, even if you have a separate packages folder. The Home Assistant runtime needs `python3` on its path, a writable configuration directory and outbound HTTPS. The helper uses only the standard library.
 2. In [clock_flights.yaml](clock_flights.yaml), keep one `clocks` row per installed device. Use the prefix before `_now_showing` in each sensor ID. Check that the other entities use the same prefix. For individually renamed entities, adapt the corresponding template lookups. Keep `pocket: true` only for Pocket Crew.
-3. Install the package as above and enable **Air traffic → Live** on LED or **Air traffic** on Pocket. The automation checks every two minutes. It skips busy, sleeping, unavailable and disabled screens. The default `radius_km` is 20, adjustable from 1 to 50. One regional query serves all eligible clocks.
+3. [Install the package](#forecast-on-demand) using the `clock_flights` include. You can omit `clock_forecast` if you only want aircraft. Enable **Air traffic → Live** on LED or **Air traffic** on Pocket. The automation checks every two minutes. It skips busy, sleeping, unavailable and disabled screens. The default `radius_km` is 20, adjustable from 1 to 50. One regional query serves all eligible clocks.
 4. For a live check, run **Working Clock live flights**. It sends a 14-second animation only when a nearby aircraft has a plausible route with a readable destination. An empty sky is normal. Disable this automation to stop polling entirely.
 
-The departure city replaces the calendar when available. The destination travels above the plane behind the digits. Courses from 0° up to 180° travel right and the rest travel left. Paint is decorative. Route records can be outdated, and coverage varies. This is a visual effect for the clock.
+**Upgrading a four-panel clock?** Update the [128 × 128 Home Assistant firmware](../home-assistant-128.yaml), then replace both flight files together and reapply your entity names, installed models and radius. Set the 128 × 128 row's `send` to `esphome.crew128_flyover_details`. The [action template](https://www.home-assistant.io/docs/automation/action/#setting-targets-and-options-with-a-template) sends the three extra fields only to actions ending in `_flyover_details`. For an older build or to keep the original city labels, use `esphome.crew128_flyover_to` instead. Keep just one row for that clock.
+
+### Try a sample flight
+
+You can test the display before installing the live package. On a paired Home Assistant clock, turn on **Display**, **Animation** and **Air traffic** (**Live** on LED). On Pocket Crew, also turn on **Screen backlight**. Wait for **Now showing → Clock** outside the night schedule.
+
+Open **Developer tools → Actions** in Home Assistant and switch to YAML. On the 128 × 128 display, run this example once. Substitute your device's actual action name if you changed the node name.
+
+```yaml
+action: esphome.crew128_flyover_details
+data:
+  origin: DUBLIN
+  city: PARIS
+  heading: 127
+  paint: 10
+  altitude_m: 10668
+  speed_kmh: 826
+  progress_pct: 59
+```
+
+For **LED 64 × 64**, use the shorter example below. For **Pocket Crew**, change only the action to `esphome.crew_cyd_flyover`. The same four fields work with `esphome.crew128_flyover_to`.
+
+```yaml
+action: esphome.crew64_flyover_to
+data:
+  origin: DUBLIN
+  city: PARIS
+  heading: 127
+  paint: 10
+```
+
+These actions draw a sample locally without requesting flight data. **Now showing** changes to **Flyover**, then back to **Clock**. On the larger panel and Pocket Crew the jet can wait for another sky animation to finish. Try `heading: 307` for the reverse direction or `paint` from 0 to 15 for another color scheme.
+
+### Why the sky can stay clear
+
+The helper looks at up to three nearby aircraft with recent positions and airline-style callsigns. It skips positions older than 25 seconds, unknown destinations, implausible routes and aircraft or callsigns already selected within the last hour. Coverage varies and route records can be outdated. A flight can cross the search area between checks.
 
 **Data sent.** The local command receives the center of `zone.home` rounded to two decimal places. [adsb.lol](https://api.adsb.lol/docs) receives a broader region centered on a two-degree grid. The helper checks distance locally, then sends up to three public callsigns per poll to [ADSBDB](https://www.adsbdb.com/) for destinations. Both services see your network's public IP. Review their usage terms before enabling the feed. A rate limit or unavailable provider can delay or skip a flight. The helper stores retry times and one-hour digests for duplicate suppression in `.working-clock-flights.json` beside a lock file. No flight history or coordinates are stored in that cache.
 

@@ -5,6 +5,7 @@
 #include "Schedule.hpp"
 #include "QuadParty.hpp"
 #include "QuadSparks.hpp"
+#include "QuadFlight.hpp"
 
 namespace quad {
 
@@ -268,7 +269,19 @@ struct Face {
     work.paint(p);
     if(i.snoozing&&!work.count)
       pixel::wide_detail::text(p,"ZZ",75,74,0xffcb65);
-    calendar(p,v,i.valid,life.flying?life.origin.name:nullptr,flightAge);
+    const bool detailed=life.flying && flightAge<14000u && air::report.valid();
+    const float fade=detailed?air::visibility(flightAge):0.f;
+    // Keep the normal sky buffer rotation even while the calendar is hidden.
+    const auto normalOpacity=p.opacity;
+    p.opacity*=std::max(0.f,1.f-2*fade);
+    calendar(p,v,i.valid,life.flying&&!detailed?life.origin.name:nullptr,flightAge);
+    p.opacity=normalOpacity;
+    if(fade>.5f){
+      auto row=[&](int y){
+        return y<title+extra ? sky+(y%extra)*width : p.pixels+(y-extra)*160+left;
+      };
+      air::draw(p,left,life.origin.name,flightAge,2*fade-1,air::report,row);
+    }
     p.opacity=1.f;
     shakeX=shakeY=0;
     if(cues.dinosaur()||scene==c::Rex){
